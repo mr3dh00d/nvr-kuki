@@ -1,0 +1,12 @@
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Dependencias y build
+node_modules/
+
+# Reportes de tests
+reports/
+coverage/
+.stryker-tmp/

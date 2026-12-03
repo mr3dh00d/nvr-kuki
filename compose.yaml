@@ -1,0 +1,41 @@
+x-rust: &rust
+  build: .
+  image: nvr-kuki-dev
+  working_dir: /workspace
+  user: "${UID:-1000}:${GID:-1000}"
+  volumes:
+    - .:/workspace
+    - cargo-home:/cargo
+    - cargo-target:/target
+
+services:
+  dev:
+    <<: *rust
+    command: bash
+
+  # Lint: formato y clippy con warnings como errores
+  lint:
+    <<: *rust
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cargo fmt --all -- --check
+        cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # Compilacion cruzada release para Windows; copia el .exe a dist/
+  build:
+    <<: *rust
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cargo build --release --locked --target x86_64-pc-windows-gnu -p nvr-app
+        mkdir -p dist
+        cp /target/x86_64-pc-windows-gnu/release/nvr-kuki.exe dist/
+
+volumes:
+  cargo-home:
+  cargo-target:

@@ -10,3 +10,7 @@ node_modules/
 reports/
 coverage/
 .stryker-tmp/
+
+dist/
+target/
+spike/out/

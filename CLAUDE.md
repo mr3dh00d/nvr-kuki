@@ -1,6 +1,6 @@
 # nvr-kuki
 
-Proyecto nuevo. El stack se decide en `/speckit-plan` de la primera feature; hasta entonces no hay código ni runtime.
+NVR local y liviano para las cámaras IP de la familia. App de escritorio nativa en Rust con egui (sin navegador), compatible con Windows 7/8/10. Los principios están en `.specify/memory/constitution.md`; el stack está en `specs/001-camaras-descubrimiento-vista-vivo/plan.md` (Rust 1.77.2 fijado por Windows 7, workspace `nvr-domain` / `nvr-infra` / `nvr-app`).
 
 ## Flujo de trabajo: SDD + TDD
 

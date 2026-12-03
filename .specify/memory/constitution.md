@@ -1,50 +1,116 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Constitución de nvr-kuki
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Liviano y local (NO NEGOCIABLE)
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- La app MUST ser de escritorio y nativa, distribuida como un solo ejecutable.
+- La app MUST NOT depender de un navegador, WebView ni runtime pesado (Electron, JVM, .NET
+  no incluido en Windows 7, etc.).
+- La app MUST funcionar sin internet. No hay servicios en la nube, cuentas ni telemetría.
+- El consumo de CPU y RAM MUST mantenerse bajo; cualquier dependencia nueva MUST
+  justificarse en la spec o el plan de la feature que la introduce.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+**Razón**: se usará en un PC modesto y antiguo de una casa. Si la app es pesada o necesita
+internet, el equipo no la podrá correr y el NVR dejará de servir.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Compatibilidad con Windows 7/8/10 (NO NEGOCIABLE)
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+- La app MUST ejecutarse en Windows 7 SP1, 8, 8.1 y 10 (x86_64).
+- Ninguna dependencia MUST exigir APIs de Windows 10 o superior sin una alternativa
+  funcional en versiones antiguas.
+- La UI MUST ser nativa con egui, con backend OpenGL y alternativa de render por software
+  cuando no haya aceleración. No se usa rust-ui.com, Leptos, Tauri ni tecnología web.
+- Rust oficial dejó de soportar Windows 7 tras la versión 1.77. El toolchain o target
+  concreto (p. ej. `x86_64-win7-windows-msvc` o un toolchain fijado) MUST decidirse y
+  fijarse en `/speckit-plan` y MUST verificarse en CI/Docker.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+**Razón**: el objetivo es que el equipo existente de la familia no tenga que reemplazarse.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Credenciales y red protegidas
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- Las contraseñas de las cámaras las ingresa el usuario. MUST guardarse cifradas en reposo
+  (DPAPI o equivalente disponible en Windows 7) y MUST NOT aparecer en logs, mensajes de
+  error, URLs registradas ni archivos en claro.
+- El descubrimiento (ONVIF WS-Discovery) MUST limitarse a la red local. MUST NOT escanear
+  fuera de la LAN.
+- La app MUST NOT probar credenciales por defecto ni hacer fuerza bruta: solo usa las que
+  el usuario ingresa.
+- Los datos que la app recolecta o persiste MUST ser los mínimos imprescindibles.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+**Razón**: las cámaras muestran el interior de una casa; filtrar una contraseña o atacar
+dispositivos ajenos tiene un costo de privacidad y legal desproporcionado.
+
+### IV. Video sin transcodificar
+
+- El stream (RTSP/ONVIF) MUST consumirse con el mínimo procesamiento posible; la app MUST NOT
+  recodificar video salvo que una feature lo justifique explícitamente en su spec.
+- ffmpeg MAY usarse como componente opcional y MUST NOT ser requisito para el
+  funcionamiento básico.
+- Alcance de v1: descubrir cámaras ONVIF, pedir credenciales y mostrar vista en vivo en
+  cuadrícula. Grabación y reproducción quedan fuera de v1 y MUST pasar por su propia spec.
+
+**Razón**: transcodificar consume la CPU que un equipo antiguo no tiene.
+
+### V. Test-First / TDD (NO NEGOCIABLE)
+
+- Nunca se escribe código de producción sin un test que falle y que lo justifique.
+- Un test a la vez: **rojo** (falla vista y por la razón correcta), **verde** (cambio
+  mínimo), **refactor** (solo con todo en verde).
+- La falla observada en rojo se registra en `specs/<feature>/tdd/cycle-log.md`.
+- En `tasks.md` cada test va antes de su implementación, y la implementación no empieza
+  hasta ver el test en rojo.
+- Un test MUST NOT modificarse ni borrarse para que pase. Si el test está mal, se corrige
+  explícitamente y se explica por qué. Cuando test y código no coinciden, `spec.md` decide.
+- Cada criterio de aceptación de `spec.md` tiene al menos un test de aceptación que ejercita
+  el punto de entrada real.
+- No se mockea la lógica bajo prueba. Los mocks se usan solo en límites externos: red,
+  cámaras, reloj y sistema de archivos.
+- La lógica de dominio (descubrimiento, parseo ONVIF, gestión de credenciales) MUST ser
+  código puro, sin dependencia de egui ni de la red.
+- La lógica de dominio MUST alcanzar un mutation score ≥ 80 % con `cargo-mutants`. No se
+  exige porcentaje de cobertura global; la disciplina se audita con `/speckit-tdd-verify`.
+- Nunca se hace commit en rojo.
+
+**Razón**: no se puede probar a mano contra cámaras reales en cada cambio; los tests son la
+única red de seguridad para una app que luego correrá desatendida.
+
+### VI. Docker para build y tests
+
+- El código MUST compilarse y testearse dentro de Docker, incluida la compilación cruzada a
+  Windows. El plan MUST incluir `Dockerfile` y `compose.yaml` con el código montado como
+  volumen.
+- Los tests se ejecutan con `docker compose run --rm <servicio> <comando>`, y ese comando
+  queda registrado en `.specify/memory/tdd-profile.md`.
+- Las herramientas del host (uv/`specify`, Claude Code) quedan fuera de Docker.
+
+**Razón**: el entorno reproducible evita instalar toolchains de Rust y de cruce en el host
+y permite fijar el toolchain compatible con Windows 7.
+
+## Restricciones técnicas
+
+- Lenguaje: Rust. UI: egui. El resto del stack se decide en `/speckit-plan`.
+- Plataforma objetivo: Windows 7 SP1+ (x86_64). El desarrollo y los tests corren en Linux
+  dentro de Docker.
+- Cada feature MUST declarar en su spec o plan el impacto en tamaño del ejecutable, consumo
+  de CPU/RAM y compatibilidad con Windows 7.
+
+## Flujo de desarrollo
+
+- Spec Kit define **qué**; TDD define **cómo**: constitution → specify → (clarify) → plan →
+  tasks → implement → `/speckit-tdd-verify`.
+- Se trabaja en ramas de feature creadas por `/speckit-specify`. No se hace push ni merge
+  sin que lo pida el usuario.
+- Los commits siguen Conventional Commits.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- Esta constitución prevalece sobre cualquier otra práctica del proyecto.
+- Las enmiendas se documentan en un commit propio, con versión semver: MAJOR por
+  eliminación o redefinición incompatible de principios, MINOR por principio o sección
+  nueva, PATCH por aclaraciones.
+- Cada plan y cada revisión MUST verificar el cumplimiento de estos principios; toda
+  excepción MUST justificarse por escrito en el plan de la feature.
+- La guía operativa diaria está en `CLAUDE.md`.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02

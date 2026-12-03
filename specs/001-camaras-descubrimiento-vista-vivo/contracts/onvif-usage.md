@@ -1,0 +1,46 @@
+# Contrato: uso de ONVIF y RTSP
+
+Subconjunto exacto del protocolo que la app implementa. Es el contrato contra el que se escriben los tests del
+dominio y el servidor falso de las pruebas de integración.
+
+## 1. Descubrimiento (WS-Discovery)
+
+- **Envío**: UDP multicast a `239.255.255.250:3702`, por **cada** interfaz IPv4 privada del equipo, 3 intentos
+  separados 500 ms, ventana de escucha total de 5 s (SC-002: < 15 s con margen).
+- **Mensaje**: `Probe` con `Types = dn:NetworkVideoTransmitter`, `MessageID` = UUID nuevo por intento.
+- **Respuesta aceptada**: `ProbeMatches` con `EndpointReference/Address` (→ `device_id`), `Scopes`
+  (→ nombre, si hay `onvif://www.onvif.org/name/…`) y `XAddrs` (→ URL de servicio; se toma la primera con IP
+  privada).
+- **Rechazo**: respuestas con IP de origen o `XAddrs` fuera de rangos privados (`10/8`, `172.16/12`,
+  `192.168/16`, `169.254/16`) → descartadas (FR-002). XML mal formado → descartado sin abortar la búsqueda.
+- **Deduplicación**: por `device_id`.
+
+## 2. Servicios SOAP (HTTP, sin TLS, tiempo máximo 5 s por llamada)
+
+| Orden | Servicio | Operación | Autenticación | Uso |
+|---|---|---|---|---|
+| 1 | Device | `GetSystemDateAndTime` | No | Desfase de reloj para el digest |
+| 2 | Device | `GetDeviceInformation` | `UsernameToken` | **Valida credenciales** (FR-006); da modelo/serial |
+| 2b | Device | `GetCapabilities` (categoría Media) | `UsernameToken` | URL del servicio Media (`XAddr`); si falta, se usa la URL del servicio Device |
+| 3 | Media | `GetProfiles` | `UsernameToken` | Perfiles con resolución y códec |
+| 4 | Media | `GetStreamUri` | `UsernameToken` | URI RTSP por perfil (`RTP-Unicast`, `RTSP`) |
+
+- **UsernameToken**: `PasswordDigest = Base64(SHA1(Nonce + Created + Password))`, `Created` con el desfase del paso 1.
+- **Interpretación de errores** (mensajes de usuario en español, sin códigos técnicos):
+
+| Situación | Resultado de dominio |
+|---|---|
+| HTTP 401 / `ter:NotAuthorized` | `CredentialsRejected` → "Usuario o contraseña incorrectos" |
+| Tiempo agotado / conexión rechazada | `Unreachable` → "No se pudo conectar con la cámara" |
+| XML o SOAP inválido | `ProtocolError` → "La cámara respondió algo inesperado" |
+| Sin perfiles H.264 | `NoCompatibleStream` → "La cámara no ofrece video en formato compatible" |
+
+- **Selección de perfiles**: `grid` = perfil H.264 de menor resolución; `full` = el de mayor. Perfiles sin H.264 se ignoran.
+- Las contraseñas **nunca** se incluyen en logs ni en mensajes de error; solo el digest viaja por la red.
+
+## 3. Transmisión RTSP
+
+- Transporte TCP interleaved. Credenciales por autenticación RTSP (Basic/Digest), nunca incrustadas en la URL registrada.
+- Se consumen unidades de acceso H.264 (SPS/PPS de `sprop-parameter-sets` o en banda) y se pasan al decodificador.
+- **Tiempo de espera** sin datos: 10 s → `NoSignal`. Reintentos según la máquina de estados del modelo de datos.
+- Códec distinto de H.264 → `Unsupported`.

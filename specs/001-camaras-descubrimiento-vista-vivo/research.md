@@ -150,6 +150,7 @@ en cruzado a `x86_64-pc-windows-gnu`. El `.exe` del spike pesa 4,1 MB (opt-level
 - `Cargo.lock` se genera con un cargo estable y `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback`
   (`rust-version = "1.77"`), porque cargo 1.77 no tiene resolver consciente de MSRV. Se repite al agregar dependencias.
 - libstdc++ y winpthread quedan estáticos: el `Dockerfile` usa mingw posix y quita los import libs dinámicos.
+- Tamaño del exe de la app: 4,8 MB (`dist/nvr-kuki.exe`, 4.807.168 bytes, release con LTO; objetivo ≲ 15 MB).
 - Imports del `.exe`: solo DLLs del sistema (advapi32, bcrypt, crypt32, dwmapi, gdi32, imm32, kernel32, msvcrt,
   ntdll, ole32, opengl32, shell32, shlwapi, user32, uxtheme, ws2_32). Sin `api-ms-win-*` ni funciones de Windows 8+
   (revisados ProcessPrng, WaitOnAddress, GetSystemTimePreciseAsFileTime, CreateFile2, SetThreadDescription).

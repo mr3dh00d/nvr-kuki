@@ -215,6 +215,21 @@ pub fn is_lan_address(addr: Ipv4Addr) -> bool {
     matches!((a, b), (10, _) | (172, 16..=31) | (192, 168) | (169, 254))
 }
 
+/// `true` si la URL apunta a la LAN o al propio equipo (loopback); un nombre de host, una dirección
+/// IPv6 o cualquier otra dirección pública se rechazan (FR-019).
+pub fn url_host_is_local(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = host_port.split(':').next().unwrap_or("");
+    match host.parse::<Ipv4Addr>() {
+        Ok(ip) => is_lan_address(ip) || ip.is_loopback(),
+        Err(_) => false,
+    }
+}
+
 /// Se queda solo con las direcciones IPv4 de la red local (descarta IPv6, loopback y públicas), sin repetir.
 pub fn lan_ipv4_only(addrs: &[IpAddr]) -> Vec<Ipv4Addr> {
     let mut kept = Vec::new();
@@ -637,5 +652,30 @@ mod tests {
         };
 
         assert_eq!(discover(&transport), DiscoveryOutcome::NoCameras);
+    }
+
+    #[test]
+    fn only_urls_to_a_lan_or_loopback_ip_are_local() {
+        for url in [
+            "http://192.168.1.64/onvif/device_service",
+            "rtsp://10.0.0.5:554/stream",
+            "http://127.0.0.1:8080/x",
+            "rtsp://192.168.1.64",
+            "rtsp://admin:clave@172.16.0.9:554/sub?x=1",
+            "http://8.8.8.8@192.168.1.5/path",
+        ] {
+            assert!(url_host_is_local(url), "{url}");
+        }
+        for url in [
+            "http://8.8.8.8/onvif/device_service",
+            "rtsp://admin:clave@8.8.8.8:554/sub",
+            "http://camara.example.com/x",
+            "http://[fe80::1]/x",
+            "http://192.168.1.5@8.8.8.8/x",
+            "192.168.1.5",
+            "",
+        ] {
+            assert!(!url_host_is_local(url), "{url}");
+        }
     }
 }

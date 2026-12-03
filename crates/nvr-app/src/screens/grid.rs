@@ -19,6 +19,9 @@ const ASPECT: f32 = 16.0 / 9.0;
 /// Espacio entre recuadros.
 const GAP: f32 = 4.0;
 
+/// Aviso cuando alguna cámara tuvo que bajar sus imágenes por segundo por falta de capacidad (FR-018).
+pub const LOAD_NOTICE: &str = "El equipo no alcanza a mostrar todas las cámaras con fluidez; se redujo la cantidad de imágenes por segundo.";
+
 /// Texto del recuadro para un estado; `None` cuando hay video que mostrar.
 pub fn status_text(status: CameraStatus) -> Option<&'static str> {
     match status {
@@ -44,6 +47,8 @@ pub type PortsFactory = Arc<dyn Fn() -> SessionPorts + Send + Sync>;
 struct Shared {
     status: Mutex<CameraStatus>,
     zoomed: AtomicBool,
+    /// La sesión bajó su fps objetivo por carga.
+    load_reduced: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -61,6 +66,7 @@ impl Tile {
         let shared = Arc::new(Shared {
             status: Mutex::new(CameraStatus::Connecting),
             zoomed: AtomicBool::new(false),
+            load_reduced: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         });
         let (camera_copy, ports, ctx) = (camera.clone(), Arc::clone(ports), ctx.clone());
@@ -83,6 +89,9 @@ impl Tile {
                 },
                 &mut |session| {
                     session.set_zoomed(thread_shared.zoomed.load(Ordering::Relaxed));
+                    thread_shared
+                        .load_reduced
+                        .store(session.load_reduced(), Ordering::Relaxed);
                     if last != Some(session.status()) {
                         last = Some(session.status());
                         *thread_shared.status.lock().unwrap() = session.status();
@@ -182,6 +191,13 @@ impl GridScreen {
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if self
+            .tiles
+            .iter()
+            .any(|tile| tile.shared.load_reduced.load(Ordering::Relaxed))
+        {
+            ui.colored_label(egui::Color32::from_rgb(230, 160, 40), LOAD_NOTICE);
+        }
         for tile in &mut self.tiles {
             tile.refresh_texture(&ctx);
         }

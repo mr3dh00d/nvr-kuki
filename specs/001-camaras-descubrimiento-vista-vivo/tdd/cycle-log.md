@@ -1284,3 +1284,24 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - red: n/a, los textos ya cumplian. Mutante deliberado (un aviso con "Mira la lista de cámaras (HTTP 404)") -> `sin accion sugerida: ... (HTTP 404).`; restaurado y en verde. Las etiquetas de estado de `grid.rs` ya las fija U123.
 - green: sin cambio de produccion. T106/T107 (gates US4): suite completa en verde.
 - commit: none (lead commits after review)
+
+## Cycle 147: A24 + U76 + U77 degradacion de carga del fps (T088, T076; FR-018, EC-5)
+
+- test: acceptance `us3_live_view::decoding_over_the_budget_lowers_the_fps_of_that_session_only_and_reports_it` (doble nuevo `SlowDecoder` en `doubles.rs`: cada cuadro consume tiempo del `FakeClock`); unit `session::tests::a_moving_average_of_8_decodes_over_the_budget_lowers_the_target_fps`, `decoding_within_the_budget_never_changes_the_target_fps`, `each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor` (el `Rig` ahora comparte el reloj en `Rc` y el `ScriptDecoder` puede tener costo)
+- umbrales elegidos: fps objetivo inicial 15, escalones 15 -> 10 -> 5 (piso 5); presupuesto = 1 s / fps objetivo (66,67 ms, 100 ms); ventana de 8 decodificaciones, se juzga con la ventana llena y se vacia tras cada juicio; baja solo si el promedio es estrictamente mayor al presupuesto (100 ms justo a 10 fps no baja, 101 ms si; 66 ms a 15 fps no baja, 67 ms si). El tiempo se mide con `Clock::now()` antes y despues de `decode`.
+- red: marcadores `target_fps()` -> 15 y `load_reduced()` -> false. Acceptance: `left: 15 right: 10` (`us3_live_view.rs:266`). Unit: `left: 15 right: 10` (`session.rs:649`, la aserciones de 7 muestras ya pasaban).
+- green: `CameraSession` gana `target_fps` y la ventana `decode_times`, `record_decode_time`, `target_fps()`, `load_reduced()`. U77 y el escalon 10->5 / piso entraron en verde sin cambio (caracterizan ambos lados del borde; cubiertos por la mutacion final).
+- glue sin test: `grid.rs` (`LOAD_NOTICE` en español, `Shared.load_reduced` lo escribe el hilo de la sesion, `GridScreen::ui` pinta el aviso si alguna camara bajo el fps). Nota: el fps objetivo se informa pero aun no se usa para descartar cuadros en el hilo de decodificacion.
+- refactor: none needed
+- commit: none (lead commits after review)
+
+## Cycle 148: A32 + U125 los transportes se niegan a hablar fuera de la LAN (T077; FR-019, FR-002)
+
+- test: `tests/acceptance/privacy.rs` (`privacy::the_http_transport_refuses_..._before_connecting`, `the_rtsp_source_refuses_...`, `the_udp_transport_refuses_..._before_sending`, destino 8.8.8.8) y unit `discovery::tests::only_urls_to_a_lan_or_loopback_ip_are_local` (U125, agregado)
+- red: HTTP `left: Err(Unreachable) right: Err(OutsideLan)`; RTSP `assertion failed: matches!(result, Err(StreamError::OutsideLan))` (marcador: variante nueva `StreamError::OutsideLan`); UDP `left: Err(NetworkDown) right: Err(OutsideLan)`; unit con marcador `false`: panic en `http://192.168.1.64/onvif/device_service`.
+- decision: se permite LAN (`is_lan_address`) y loopback (los tests de integracion usan servidores en 127.0.0.1); se rechazan nombres de host, IPv6 y cualquier otra IP. UDP acepta ademas exactamente el grupo WS-Discovery 239.255.255.250.
+- green: `discovery::url_host_is_local` (dominio, reusa `is_lan_address`), guarda al inicio de `HttpSoapTransport::post`, `RetinaVideoSource::open` y `UdpDiscoveryTransport::probe`. Suite verde. (Nota: la implementacion de `url_host_is_local` se escribio antes de su test unitario y se revirtio a un marcador para ver el rojo real.)
+- revision de dependencias: `cargo tree -e normal` (255 crates) sin sentry/telemetria/analytics/reqwest/hyper/TLS; red solo con `ureq` (sin TLS), `retina`/`tokio` y sockets propios. `webbrowser` (via eframe) solo abre URL a peticion de la UI, no genera trafico por si mismo.
+- refactor: none needed
+- commit: none (lead commits after review)
+- Mutacion final: 352 mutantes, 315 caught, 0 missed, 34 unviable, 3 timeouts (los mismos 3 conocidos). Suite 167 passed (111 dominio + 36 aceptacion). T088, T076, T077, T079 hechos.

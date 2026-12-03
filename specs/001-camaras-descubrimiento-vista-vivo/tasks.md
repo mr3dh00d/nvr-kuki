@@ -230,11 +230,11 @@ error del dominio pasan la revisión de texto (español, sin códigos ni contras
 
 **Purpose**: rendimiento, mutación, empaquetado y validación en Windows.
 
-- [ ] T088 Test de aceptación EC-5/FR-018: con decodificación por encima del presupuesto la sesión baja el fps e informa la reducción, en `tests/acceptance/us3_live_view.rs` [A24]
-- [ ] T076 Test unitario + degradación de carga: si el tiempo medio de decodificación supera el presupuesto, bajar el fps objetivo e informar en la UI (FR-018, research R6) en `crates/nvr-domain/src/session.rs` y `crates/nvr-app/src/screens/grid.rs` [U76] [U77]
-- [ ] T077 [P] Verificar que no hay tráfico a internet ni telemetría: revisión de dependencias y test de que los transportes solo aceptan destinos LAN (FR-019) en `tests/acceptance/privacy.rs` [A32]
-- [ ] T078 Ejecutar `docker compose run --rm dev cargo mutants -p nvr-domain` y agregar tests hasta alcanzar ≥ 80 % (constitución V)
-- [ ] T079 [P] Servicio `build` de `compose.yaml` que genera `target/x86_64-pc-windows-gnu/release/nvr-kuki.exe` en release con LTO, y medir el tamaño (objetivo ≲ 15 MB) y registrarlo en `specs/001-camaras-descubrimiento-vista-vivo/research.md`
+- [x] T088 Test de aceptación EC-5/FR-018: con decodificación por encima del presupuesto la sesión baja el fps e informa la reducción, en `tests/acceptance/us3_live_view.rs` [A24]
+- [x] T076 Test unitario + degradación de carga: si el tiempo medio de decodificación supera el presupuesto, bajar el fps objetivo e informar en la UI (FR-018, research R6) en `crates/nvr-domain/src/session.rs` y `crates/nvr-app/src/screens/grid.rs` [U76] [U77]
+- [x] T077 [P] Verificar que no hay tráfico a internet ni telemetría: revisión de dependencias y test de que los transportes solo aceptan destinos LAN (FR-019) en `tests/acceptance/privacy.rs` [A32]
+- [x] T078 Ejecutar `docker compose run --rm dev cargo mutants -p nvr-domain` y agregar tests hasta alcanzar ≥ 80 % (constitución V)
+- [x] T079 [P] Servicio `build` de `compose.yaml` que genera `target/x86_64-pc-windows-gnu/release/nvr-kuki.exe` en release con LTO, y medir el tamaño (objetivo ≲ 15 MB) y registrarlo en `specs/001-camaras-descubrimiento-vista-vivo/research.md`
 - [ ] T080 [P] Acceso directo "Modo compatible" con `opengl32.dll` de Mesa y paquete de distribución, según el resultado de T001, en `dist/`
 - [ ] T081 Ejecutar `/speckit-tdd-verify` y resolver sus tareas de remediación
 - [ ] T082 Validar en Windows 7 SP1, 8 y 10 con cámaras reales los escenarios 1–10 de `specs/001-camaras-descubrimiento-vista-vivo/quickstart.md` y registrar CPU/RAM con 8 cámaras (SC-001 a SC-008)

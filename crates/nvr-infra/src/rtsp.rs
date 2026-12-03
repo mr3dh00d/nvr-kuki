@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use nvr_domain::camera::{Credentials, RtspUri};
+use nvr_domain::discovery::url_host_is_local;
 use nvr_domain::ports::{AccessUnit, StreamError, VideoSource, VideoStream};
 use retina::client::{
     Demuxed, Session, SessionOptions, SetupOptions, TcpTransportOptions, Transport,
@@ -49,6 +50,9 @@ impl VideoSource for RetinaVideoSource {
         uri: &RtspUri,
         creds: &Credentials,
     ) -> Result<Box<dyn VideoStream>, StreamError> {
+        if !url_host_is_local(uri.as_str()) {
+            return Err(StreamError::OutsideLan);
+        }
         let options = SessionOptions::default().creds(Some(retina::client::Credentials {
             username: creds.username().to_string(),
             password: creds.password().expose().to_string(),

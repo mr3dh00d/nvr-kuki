@@ -1,6 +1,7 @@
 //! Sesión de una cámara en la vista en vivo: máquina de estados de `CameraStatus`
 //! (data-model.md) manejada paso a paso con los puertos inyectados.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::camera::{Codec, Credentials, RtspUri, SavedCamera};
@@ -15,6 +16,15 @@ const NO_DATA_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Tope de la espera entre intentos (1, 2, 4, 8 y luego 15 s).
 const MAX_WAIT: Duration = Duration::from_secs(15);
+
+/// Fps objetivo inicial de la sesión.
+const MAX_FPS: u32 = 15;
+
+/// Escalones de degradación del fps objetivo, de mayor a menor; el último es el piso.
+const FPS_STEPS: [u32; 3] = [MAX_FPS, 10, 5];
+
+/// Cuántas decodificaciones promedia la ventana antes de juzgar la carga.
+const LOAD_WINDOW: usize = 8;
 
 /// Estado de una cámara en la vista en vivo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +60,10 @@ pub struct CameraSession {
     retry_at: Instant,
     /// Intentos fallidos seguidos desde la última vez que hubo señal.
     failures: u32,
+    /// Fps objetivo; baja por escalones si decodificar no cabe en el presupuesto (FR-018).
+    target_fps: u32,
+    /// Duración de las últimas decodificaciones (ventana móvil).
+    decode_times: VecDeque<Duration>,
 }
 
 impl CameraSession {
@@ -71,11 +85,23 @@ impl CameraSession {
             last_data: Instant::now(),
             retry_at: Instant::now(),
             failures: 0,
+            target_fps: MAX_FPS,
+            decode_times: VecDeque::new(),
         }
     }
 
     pub fn status(&self) -> CameraStatus {
         self.status
+    }
+
+    /// Cuadros por segundo objetivo de la sesión.
+    pub fn target_fps(&self) -> u32 {
+        self.target_fps
+    }
+
+    /// `true` si la carga obligó a bajar el fps objetivo.
+    pub fn load_reduced(&self) -> bool {
+        self.target_fps < MAX_FPS
     }
 
     /// `Unsupported` y `AuthFailed` no se reintentan solos: la sesión ya no tiene nada que hacer.
@@ -153,7 +179,10 @@ impl CameraSession {
         match stream.next_access_unit(READ_TIMEOUT) {
             Ok(unit) => {
                 self.last_data = env.clock.now();
-                if let Ok(Some(frame)) = env.decoder.decode(&unit) {
+                let started = env.clock.now();
+                let decoded = env.decoder.decode(&unit);
+                self.record_decode_time(env.clock.now() - started);
+                if let Ok(Some(frame)) = decoded {
                     (env.sink)(frame);
                     self.status = CameraStatus::Live;
                     self.failures = 0;
@@ -164,6 +193,22 @@ impl CameraSession {
                 self.stream = Some(stream);
             }
             Err(error) => self.fail(error, env),
+        }
+    }
+
+    /// Anota cuánto tardó una decodificación; con la ventana llena, si el promedio supera el
+    /// presupuesto (1 / fps objetivo) baja al siguiente escalón de fps y empieza una ventana nueva.
+    fn record_decode_time(&mut self, took: Duration) {
+        self.decode_times.push_back(took);
+        if self.decode_times.len() < LOAD_WINDOW {
+            return;
+        }
+        let average = self.decode_times.iter().sum::<Duration>() / LOAD_WINDOW as u32;
+        self.decode_times.clear();
+        if average > Duration::from_secs(1) / self.target_fps {
+            if let Some(lower) = FPS_STEPS.iter().find(|fps| **fps < self.target_fps) {
+                self.target_fps = *lower;
+            }
         }
     }
 
@@ -192,6 +237,7 @@ mod tests {
     use crate::ports::{AccessUnit, DecodeError, StreamError, VideoStream};
     use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
 
     const GRID_URI: &str = "rtsp://192.168.1.64:554/sub";
@@ -286,11 +332,18 @@ mod tests {
         }
     }
 
-    /// Decodificador que responde en orden y, agotado, da un cuadro por unidad.
-    struct ScriptDecoder(VecDeque<Result<Option<Frame>, DecodeError>>);
+    /// Decodificador que responde en orden y, agotado, da un cuadro por unidad; si tiene costo,
+    /// cada llamada consume ese tiempo del reloj simulado.
+    struct ScriptDecoder(
+        VecDeque<Result<Option<Frame>, DecodeError>>,
+        Option<(Rc<TestClock>, Duration)>,
+    );
 
     impl FrameDecoder for ScriptDecoder {
         fn decode(&mut self, _unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
+            if let Some((clock, cost)) = &self.1 {
+                clock.sleep(*cost);
+            }
             self.0.pop_front().unwrap_or_else(|| Ok(Some(frame())))
         }
     }
@@ -300,7 +353,7 @@ mod tests {
         session: CameraSession,
         source: ScriptSource,
         decoder: ScriptDecoder,
-        clock: TestClock,
+        clock: Rc<TestClock>,
         rng: FixedRng,
         frames: Vec<Frame>,
     }
@@ -313,14 +366,19 @@ mod tests {
                     attempts: RefCell::new(attempts.into()),
                     opened: RefCell::new(Vec::new()),
                 },
-                decoder: ScriptDecoder(VecDeque::new()),
-                clock: TestClock {
+                decoder: ScriptDecoder(VecDeque::new(), None),
+                clock: Rc::new(TestClock {
                     start: Instant::now(),
                     elapsed: Cell::new(Duration::ZERO),
-                },
+                }),
                 rng: FixedRng(0),
                 frames: Vec::new(),
             }
+        }
+
+        /// Cada decodificación consume `cost` del reloj simulado.
+        fn decode_costs(&mut self, cost: Duration) {
+            self.decoder.1 = Some((Rc::clone(&self.clock), cost));
         }
 
         /// Desde `Connecting`: un intento que falla y cuánto dura la espera hasta el siguiente.
@@ -341,7 +399,7 @@ mod tests {
                 &mut SessionEnv {
                     source: &self.source,
                     decoder: &mut self.decoder,
-                    clock: &self.clock,
+                    clock: &*self.clock,
                     rng: &mut self.rng,
                     sink: &mut |f| frames.push(f),
                 },
@@ -354,7 +412,7 @@ mod tests {
             self.session.step(&mut SessionEnv {
                 source: &self.source,
                 decoder: &mut self.decoder,
-                clock: &self.clock,
+                clock: &*self.clock,
                 rng: &mut self.rng,
                 sink: &mut |f| frames.push(f),
             });
@@ -601,5 +659,71 @@ mod tests {
 
         assert_eq!(rig.session.status(), CameraStatus::AuthFailed);
         assert_eq!(checks, 1, "se detiene en el primer estado terminal");
+    }
+
+    /// Una sesión viva cuyo decodificador tarda `cost` por cuadro, tras `frames` cuadros.
+    fn rig_after_decoding(cost: Duration, frames: usize) -> Rig {
+        let units = (0..frames).map(|_| Ok(unit())).collect();
+        let mut rig = Rig::new(vec![Ok(units)]);
+        rig.decode_costs(cost);
+        for _ in 0..=frames {
+            rig.step();
+        }
+        rig
+    }
+
+    #[test]
+    fn a_moving_average_of_8_decodes_over_the_budget_lowers_the_target_fps() {
+        let ms = Duration::from_millis;
+        assert_eq!(CameraSession::new(&camera()).target_fps(), 15);
+
+        let rig = rig_after_decoding(ms(67), 7);
+        assert_eq!(rig.session.target_fps(), 15, "con 7 muestras aun no decide");
+
+        let rig = rig_after_decoding(ms(67), 8);
+        assert_eq!(rig.session.target_fps(), 10);
+        assert!(rig.session.load_reduced());
+    }
+
+    #[test]
+    fn decoding_within_the_budget_never_changes_the_target_fps() {
+        let rig = rig_after_decoding(Duration::from_millis(66), 24);
+
+        assert_eq!(rig.session.target_fps(), 15);
+        assert!(!rig.session.load_reduced());
+    }
+
+    #[test]
+    fn each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor() {
+        let ms = Duration::from_millis;
+        let mut rig = Rig::new(vec![Ok((0..64).map(|_| Ok(unit())).collect())]);
+        let decode = |rig: &mut Rig, cost: Duration, frames: usize| {
+            rig.decode_costs(cost);
+            for _ in 0..frames {
+                rig.step();
+            }
+            rig.session.target_fps()
+        };
+
+        assert_eq!(
+            decode(&mut rig, ms(67), 9),
+            10,
+            "supera los 66 ms de 15 fps"
+        );
+        assert_eq!(
+            decode(&mut rig, ms(100), 8),
+            10,
+            "100 ms es justo el presupuesto de 10 fps"
+        );
+        assert_eq!(
+            decode(&mut rig, ms(101), 8),
+            5,
+            "supera los 100 ms de 10 fps"
+        );
+        assert_eq!(
+            decode(&mut rig, Duration::from_secs(1), 16),
+            5,
+            "5 fps es el piso"
+        );
     }
 }

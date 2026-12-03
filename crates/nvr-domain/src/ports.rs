@@ -47,6 +47,8 @@ pub enum NetError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamError {
     Unreachable,
+    /// Destino fuera de la LAN (FR-019): ni se intenta conectar.
+    OutsideLan,
     CredentialsRejected,
     Timeout,
     UnsupportedCodec,

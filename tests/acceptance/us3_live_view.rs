@@ -7,12 +7,12 @@ use nvr_domain::camera::{
     CameraName, Codec, Credentials, DeviceId, RtspUri, SavedCamera, StreamSelection,
 };
 use nvr_domain::layout::grid_for;
-use nvr_domain::ports::{Clock, Frame, StreamError};
+use nvr_domain::ports::{Clock, Frame, FrameDecoder, StreamError};
 use nvr_domain::session::{CameraSession, CameraStatus, SessionEnv};
 use nvr_domain::store::{initial_screen, load_store, InitialScreen};
 
 use crate::doubles::{
-    FakeClock, FakeDecoder, FakeFeed, FakeProtector, FakeRng, FeedMode, MemoryStorage,
+    FakeClock, FakeDecoder, FakeFeed, FakeProtector, FakeRng, FeedMode, MemoryStorage, SlowDecoder,
 };
 
 /// Tope de pasos de una espera, para que una sesión trabada falle en vez de colgar la prueba.
@@ -38,7 +38,7 @@ fn saved_camera(n: u8) -> SavedCamera {
 struct LiveCamera {
     feed: FakeFeed,
     session: CameraSession,
-    decoder: FakeDecoder,
+    decoder: Box<dyn FrameDecoder>,
     rng: FakeRng,
     frames: Vec<Frame>,
 }
@@ -56,7 +56,7 @@ impl LiveWorld {
             .map(|n| LiveCamera {
                 feed: FakeFeed::new(&clock),
                 session: CameraSession::new(&saved_camera(n)),
-                decoder: FakeDecoder,
+                decoder: Box::new(FakeDecoder),
                 rng: FakeRng(u64::from(n)),
                 frames: Vec::new(),
             })
@@ -81,7 +81,7 @@ impl LiveWorld {
                 let frames = &mut camera.frames;
                 camera.session.step(&mut SessionEnv {
                     source: &camera.feed,
-                    decoder: &mut camera.decoder,
+                    decoder: camera.decoder.as_mut(),
                     clock: &*self.clock,
                     rng: &mut camera.rng,
                     sink: &mut |frame| frames.push(frame),
@@ -251,4 +251,21 @@ fn rejected_credentials_leave_the_camera_auth_failed_and_are_never_retried() {
     assert_eq!(world.cameras[0].session.status(), CameraStatus::AuthFailed);
     assert_eq!(world.cameras[0].feed.opened().len(), 1);
     assert_eq!(world.cameras[1].session.status(), CameraStatus::Live);
+}
+
+#[test]
+fn decoding_over_the_budget_lowers_the_fps_of_that_session_only_and_reports_it() {
+    let mut world = LiveWorld::with_cameras(2);
+    // 100 ms por cuadro: por encima de los 66 ms de presupuesto a 15 fps.
+    world.cameras[0].decoder = Box::new(SlowDecoder::new(&world.clock, Duration::from_millis(100)));
+    assert_eq!(world.cameras[0].session.target_fps(), 15);
+    assert!(!world.cameras[0].session.load_reduced());
+
+    world.step_until(|w| w.cameras[0].session.target_fps() < 15);
+
+    assert_eq!(world.cameras[0].session.target_fps(), 10);
+    assert!(world.cameras[0].session.load_reduced());
+    assert_eq!(world.cameras[1].session.target_fps(), 15);
+    assert!(!world.cameras[1].session.load_reduced());
+    assert_eq!(world.cameras[0].session.status(), CameraStatus::Live);
 }

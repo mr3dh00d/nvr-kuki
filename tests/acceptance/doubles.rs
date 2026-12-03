@@ -153,6 +153,28 @@ impl FrameDecoder for FakeDecoder {
     }
 }
 
+/// Decodificador lento: cada cuadro consume `cost` del reloj simulado.
+pub struct SlowDecoder {
+    clock: Rc<FakeClock>,
+    cost: Duration,
+}
+
+impl SlowDecoder {
+    pub fn new(clock: &Rc<FakeClock>, cost: Duration) -> Self {
+        SlowDecoder {
+            clock: Rc::clone(clock),
+            cost,
+        }
+    }
+}
+
+impl FrameDecoder for SlowDecoder {
+    fn decode(&mut self, unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
+        self.clock.sleep(self.cost);
+        FakeDecoder.decode(unit)
+    }
+}
+
 /// 2024-03-09T14:30:00Z.
 pub const FAKE_UNIX_SECS: i64 = 1_709_994_600;
 

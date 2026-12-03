@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use nvr_domain::discovery::url_host_is_local;
 use nvr_domain::ports::{HttpResponse, NetError, SoapTransport};
 
 /// POST SOAP bloqueante con `ureq`.
@@ -16,6 +17,9 @@ impl HttpSoapTransport {
 
 impl SoapTransport for HttpSoapTransport {
     fn post(&self, url: &str, body: &str, timeout: Duration) -> Result<HttpResponse, NetError> {
+        if !url_host_is_local(url) {
+            return Err(NetError::OutsideLan);
+        }
         let agent = ureq::AgentBuilder::new().timeout(timeout).build();
         let result = agent
             .post(url)

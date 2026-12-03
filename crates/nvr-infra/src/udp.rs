@@ -3,6 +3,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant};
 
+use nvr_domain::discovery::is_lan_address;
 use nvr_domain::discovery::lan_ipv4_only;
 use nvr_domain::ports::{DiscoveryTransport, NetError, RawReply};
 
@@ -48,6 +49,10 @@ impl DiscoveryTransport for UdpDiscoveryTransport {
         message: &str,
         deadline: Duration,
     ) -> Result<Vec<RawReply>, NetError> {
+        let to = *self.destination.ip();
+        if !(is_lan_address(to) || to.is_loopback() || to == *WS_DISCOVERY_GROUP.ip()) {
+            return Err(NetError::OutsideLan);
+        }
         let socket = UdpSocket::bind((iface, 0)).map_err(|_| NetError::NetworkDown)?;
         socket
             .send_to(message.as_bytes(), self.destination)

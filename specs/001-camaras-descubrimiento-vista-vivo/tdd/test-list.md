@@ -51,7 +51,7 @@ Tests en `tests/acceptance/` (`cargo test -p nvr-tests --test acceptance`).
 | A21 | Dos cámaras con el mismo nombre aparecen ambas, distinguibles por su IP | EC-2, FR-003 | example | DONE | `us1_discovery::same_name_cameras_are_both_listed_and_tell_apart_by_ip` |
 | A22 | Sin red local, la búsqueda termina con el aviso de red no disponible en vez de esperar sin mensaje | EC-3 | example | DONE | `us1_discovery::network_down_gives_a_message_instead_of_silence` |
 | A23 | Un dispositivo sin perfiles H.264 se rechaza al agregar con "no ofrece video en formato compatible" | EC-4, FR-006 | example | DONE | `us2_credentials::a_device_without_h264_profiles_is_rejected_as_incompatible` |
-| A24 | Si la decodificación no alcanza el presupuesto, la sesión baja el fps objetivo e informa la reducción | EC-5, FR-018 | example | PENDING | |
+| A24 | Si la decodificación no alcanza el presupuesto, la sesión baja el fps objetivo e informa la reducción | EC-5, FR-018 | example | DONE | `us3_live_view::decoding_over_the_budget_lowers_the_fps_of_that_session_only_and_reports_it` |
 | A25 | Una contraseña con acentos y símbolos se valida y se guarda correctamente | EC-6 | example | DONE | `us2_credentials::a_password_with_accents_and_symbols_is_validated_and_saved` |
 | A26 | Con el archivo de configuración dañado, la app arranca con lista vacía, un aviso en español y una copia `.bak` | EC-7 | example | DONE | `us4_non_technical::a_corrupt_config_file_starts_empty_with_a_spanish_warning_and_a_backup`, `notices::tests::load_warnings_become_spanish_notices_until_dismissed` |
 | A27 | Cerrar la app con una búsqueda en curso la cancela y libera el hilo de búsqueda | EC-8 | example | DONE | `screens::search::tests::dropping_the_worker_cancels_the_search_and_ends_its_thread` |
@@ -59,7 +59,7 @@ Tests en `tests/acceptance/` (`cargo test -p nvr-tests --test acceptance`).
 | A29 | Agregar una cámara solo envía solicitudes autenticadas con las credenciales que ingresó el usuario | FR-005 | example | DONE | `us2_credentials::only_authenticated_requests_with_the_users_credentials_are_sent` |
 | A30 | Las respuestas de descubrimiento con IP de origen o servicio fuera de la LAN no aparecen en la lista | FR-002 | example | DONE | `us1_discovery::replies_outside_the_lan_or_malformed_are_discarded` |
 | A31 | `rename_camera` con un nombre válido queda persistido en el archivo | FR-009 | example | DONE | `us2_credentials::a_valid_rename_is_persisted_in_the_file` |
-| A32 | Los transportes de red se niegan a enviar a una dirección fuera de la LAN | FR-019, FR-002 | example | PENDING | |
+| A32 | Los transportes de red se niegan a enviar a una dirección fuera de la LAN | FR-019, FR-002 | example | DONE | `privacy::the_http_transport_refuses_a_destination_outside_the_lan_before_connecting`, `privacy::the_rtsp_source_refuses_a_destination_outside_the_lan_before_connecting`, `privacy::the_udp_transport_refuses_a_destination_outside_the_lan_before_sending` |
 | A33 | Un códec que no es H.264 deja la cámara en `Unsupported`, sin reintentos, y las otras siguen en vivo (agregado en la fase US3: cubre T059) | EC-4 | example | DONE | `us3_live_view::a_camera_that_is_not_h264_is_unsupported_and_is_never_retried` |
 | A34 | Un rechazo de credenciales deja la cámara en `AuthFailed`, sin reintentos, y las otras siguen en vivo (agregado en la fase US3: cubre T059) | FR-005 | example | DONE | `us3_live_view::rejected_credentials_leave_the_camera_auth_failed_and_are_never_retried` |
 
@@ -180,8 +180,8 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U73 | Un rechazo de credenciales deja la sesión en `AuthFailed` y no reintenta | FR-005 | example | DONE | `session::tests::rejected_credentials_leave_the_session_auth_failed_without_retrying` |
 | U74 | Por defecto la sesión abre `grid_uri` y en modo ampliado `full_uri` | FR-014 | example | DONE | `session::tests::by_default_the_session_opens_the_grid_uri` y `session::tests::zooming_reopens_the_stream_with_the_full_uri_and_unzooming_restores_the_grid` |
 | U75 | Cada cuadro decodificado se entrega al sink | FR-010 | example | DONE | `session::tests::every_decoded_frame_is_delivered_to_the_sink` |
-| U76 | Con decodificación promedio por encima del presupuesto, el fps objetivo baja y se reporta | FR-018 | example | PENDING | |
-| U77 | Con decodificación promedio por debajo del presupuesto, el fps objetivo no cambia | FR-018 | example | PENDING | |
+| U76 | Con decodificación promedio por encima del presupuesto, el fps objetivo baja y se reporta | FR-018 | example | DONE | `session::tests::a_moving_average_of_8_decodes_over_the_budget_lowers_the_target_fps` |
+| U77 | Con decodificación promedio por debajo del presupuesto, el fps objetivo no cambia | FR-018 | example | DONE | `session::tests::decoding_within_the_budget_never_changes_the_target_fps`, `session::tests::each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor` |
 | U118 | Un stream que se cierra o falla mientras está `Live` pasa a `NoSignal` de inmediato, no a los 10 s (agregado en la fase US3) | FR-011 | example | DONE | `session::tests::a_stream_that_closes_while_live_goes_no_signal_at_once` |
 | U119 | Una cámara guardada cuyo códec no es H.264 arranca en `Unsupported` y nunca abre el stream (agregado: T064 `StreamSelection.codec`) | EC-4 | example | DONE | `session::tests::a_saved_camera_that_is_not_h264_starts_unsupported_and_never_opens_a_stream` |
 | U120 | Una cámara guardada con la contraseña sin descifrar (`auth_failed`) arranca en `AuthFailed` y nunca abre el stream (agregado: une U57 con la sesión) | FR-005, EC-7 | example | DONE | `session::tests::a_saved_camera_with_an_undecryptable_password_starts_auth_failed_and_never_opens` |
@@ -200,6 +200,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U83 | Con 16 cámaras en ventana 16:9 da 4×4 | FR-010 | example | DONE | `layout::tests::sixteen_cameras_in_a_16_9_window_make_a_4_by_4_grid` |
 | U84 | Los recuadros siempre son 16:9 y caben en la ventana (muestreado en los tamaños anteriores) | US3.4 | example | DONE | `layout::tests::cells_are_always_16_9_and_fit_inside_the_window` |
 | U124 | Una cuadrícula con recuadros apenas más grandes gana a una más ancha, solo un empate lo gana la más ancha (agregado al matar un mutante de cargo-mutants; test-after) | FR-010 | example | DONE | `layout::tests::a_grid_with_a_slightly_bigger_cell_beats_a_wider_one` |
+| U125 | Una URL solo es local si su host es una IP de la LAN o loopback; nombres, IPv6, IP públicas y userinfo engañoso se rechazan (agregado en T077) | FR-019 | example | DONE | `discovery::tests::only_urls_to_a_lan_or_loopback_ip_are_local` |
 
 ### `crates/nvr-domain/src/messages.rs`
 

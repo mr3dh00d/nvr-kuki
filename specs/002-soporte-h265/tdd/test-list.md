@@ -59,11 +59,11 @@ Tests en `tests/acceptance/us5_h265.rs`.
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U21 | YUV 4:2:0 BT.601 rango limitado → RGBA: Y=16 negro, Y=235 blanco, gris neutro, un color conocido; alfa 255 | FR-002 | example | PENDING | |
-| U22 | Dimensiones impares usan el croma de la fila/columna correcta sin salirse del buffer | FR-002 | example | PENDING | |
-| U23 | `De265Decoder` decodifica el fixture en cuadros 320×180 RGBA | FR-002 | example | PENDING | |
-| U24 | `decode_skipping` avanza el decodificador sin producir RGBA, y el siguiente `decode` sigue dando cuadros | FR-006 | example | PENDING | |
-| U25 | Bytes basura dan `DecodeError` u `Ok(None)`, nunca un pánico | FR-009 | example | PENDING | |
+| U21 | YUV 4:2:0 BT.601 rango limitado → RGBA: Y=16 negro, Y=235 blanco, gris neutro, un color conocido; alfa 255 | FR-002 | example | DONE | `h265::tests::limited_range_black_white_and_gray`, `h265::tests::known_color_uses_chroma` |
+| U22 | Dimensiones impares usan el croma de la fila/columna correcta sin salirse del buffer | FR-002 | example | DONE | `h265::tests::odd_dimensions_use_the_right_chroma_sample` |
+| U23 | `De265Decoder` decodifica el fixture en cuadros 320×180 RGBA | FR-002 | example | DONE | `h265_decode::fixture_decodes_into_320x180_rgba_frames` |
+| U24 | `decode_skipping` avanza el decodificador sin producir RGBA, y el siguiente `decode` sigue dando cuadros | FR-006 | example | DONE | `h265_decode::decode_skipping_advances_the_decoder_and_later_frames_still_decode` |
+| U25 | Bytes basura dan `DecodeError` u `Ok(None)`, nunca un pánico | FR-009 | example | DONE | `h265_decode::garbage_bytes_never_panic`, `h265_decode::decoder_recovers_after_garbage`; formato no 8-bit 4:2:0: `h265_decode::yuv444_is_rejected_with_decode_error`, `h265_decode::ten_bit_is_rejected_with_decode_error` |
 
 ### `crates/nvr-infra/src/rtsp.rs` (tests en `tests/integration/`)
 

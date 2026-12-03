@@ -15,6 +15,7 @@ ureq.workspace = true
 retina.workspace = true
 tokio.workspace = true
 openh264.workspace = true
+libde265-sys = { path = "../libde265-sys" }
 log.workspace = true
 if-addrs.workspace = true
 futures = "0.3"

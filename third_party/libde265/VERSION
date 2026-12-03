@@ -1,0 +1,4 @@
+libde265 1.0.19 (https://github.com/strukturag/libde265, release v1.0.19)
+Fuente: libde265-1.0.19.tar.gz. Solo se vendorizan libde265/*.cc|h, libde265/x86/ y extra/win32cond.*
+(sin encoder, dec265, sherlock265, CMake, arm32). Licencia: GNU LGPL-3.0 (ver COPYING).
+Los config.h y de265-version.h los genera crates/libde265-sys/build.rs.

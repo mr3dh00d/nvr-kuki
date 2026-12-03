@@ -73,6 +73,13 @@ La mascota es Kuki dibujada en SVG. Las fuentes están en [`assets/logo/`](asset
 y `build_icons.py` genera el ícono de Windows (`assets/icon/kuki.ico`) y el de la ventana. Ambos usan el mismo
 licenciamiento que el código.
 
+## Licencias de terceros
+
+- **libde265** (decodificador H.265), versión 1.0.19, copyright struktur AG: licencia **GNU LGPL-3.0**. Su código
+  fuente sin modificar está en [`third_party/libde265/`](third_party/libde265/) (con su `COPYING`) y se enlaza de
+  forma estática desde `crates/libde265-sys`. Quien reciba el ejecutable puede reconstruirlo con otra versión de
+  libde265 sustituyendo ese directorio y recompilando. Fuente original: <https://github.com/strukturag/libde265>.
+
 ## Licencia
 
 [MIT](LICENSE): úsalo, modifícalo y compártelo libremente.

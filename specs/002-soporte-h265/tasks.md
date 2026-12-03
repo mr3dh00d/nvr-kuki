@@ -17,16 +17,16 @@ registra en `tdd/cycle-log.md`. Los ids `[Axx]`/`[Uxx]` remiten a `tdd/test-list
 
 ## Phase 1: Setup
 
-- [ ] T001 Generar `tests/fixtures/video/clip_320x180.h265` con el comando de research R4 (contenedor desechable) y verificar con `file`/tamaño que es Annex-B con VPS/SPS/PPS repetidos
-- [ ] T002 Vendorizar la última libde265 1.0.x estable en `third_party/libde265/` (solo `libde265/` fuente + `COPYING` + `README` de versión), sin encoder/herramientas
-- [ ] T003 Crear `crates/libde265-sys` (workspace member): `build.rs` con `cc` (C++11, `x86/*.cc` con `-msse4.1`, `config.h` mínimo generado), FFI de research R3, y un test de humo `decoder_can_be_created_and_freed`; compila en Docker para Linux y `x86_64-pc-windows-gnu` con `--locked` sin paquetes nuevos en `Cargo.lock`
-- [ ] T004 Aviso de licencia LGPL-3.0 de libde265 en `README.md` y justificación de dependencia en el plan (ya escrita)
+- [x] T001 Generar `tests/fixtures/video/clip_320x180.h265` con el comando de research R4 (contenedor desechable) y verificar con `file`/tamaño que es Annex-B con VPS/SPS/PPS repetidos
+- [x] T002 Vendorizar la última libde265 1.0.x estable en `third_party/libde265/` (solo `libde265/` fuente + `COPYING` + `README` de versión), sin encoder/herramientas
+- [x] T003 Crear `crates/libde265-sys` (workspace member): `build.rs` con `cc` (C++11, `x86/*.cc` con `-msse4.1`, `config.h` mínimo generado), FFI de research R3, y un test de humo `decoder_can_be_created_and_freed`; compila en Docker para Linux y `x86_64-pc-windows-gnu` con `--locked` sin paquetes nuevos en `Cargo.lock`
+- [x] T004 Aviso de licencia LGPL-3.0 de libde265 en `README.md` y justificación de dependencia en el plan (ya escrita)
 
 ## Phase 2: Foundational (bloquea las historias)
 
 - [ ] T005 [P] Tests [U1] [U2] [U3] [U4] [U5] [U6] [U7] [U8] [U9] [U10] [U11] del despaquetizador en `crates/nvr-domain/src/h265_rtp.rs`, luego `H265Depacketizer` (contracts/h265-rtp.md)
-- [ ] T006 [P] Tests [U21] [U22] de YUV 4:2:0 → RGBA, luego la conversión en `crates/nvr-infra/src/h265.rs`
-- [ ] T007 Tests de integración [U23] [U24] [U25] en `tests/integration/h265_decode.rs`, luego `De265Decoder` (implementa `FrameDecoder`) en `crates/nvr-infra/src/h265.rs`
+- [x] T006 [P] Tests [U21] [U22] de YUV 4:2:0 → RGBA, luego la conversión en `crates/nvr-infra/src/h265.rs`
+- [x] T007 Tests de integración [U23] [U24] [U25] en `tests/integration/h265_decode.rs`, luego `De265Decoder` (implementa `FrameDecoder`) en `crates/nvr-infra/src/h265.rs`
 - [ ] T008 Tests de integración [U26] [U27] (servidor RTSP falso que sirve el fixture como RTP H.265) en `tests/integration/`, luego la pista `h265` en `crates/nvr-infra/src/rtsp.rs` (PLAY crudo + `H265Depacketizer`) y `VideoStream::codec()` (contracts/video-ports.md)
 - [ ] T009 Test [U29] del cálculo de % de CPU, luego el prototipo `crates/nvr-infra/examples/h265_probe.rs` (research R6); build `h265-probe.exe` para Windows y entregarlo al usuario (checkpoint de medición, quickstart §1)
 

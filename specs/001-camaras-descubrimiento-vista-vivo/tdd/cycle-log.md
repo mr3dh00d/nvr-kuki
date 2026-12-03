@@ -1863,3 +1863,11 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - mutacion: `-F 'interpret_response|parse_device_info'`: 7 mutantes, 6 caught, 1 unviable, 0 missed. Suite verde (258), lint limpio.
 - commit: con la fase 12
 
+## Cycle 217: U179 (T142) icono de la app
+
+- test: `icon::tests::the_window_icon_is_a_64px_rgba_image_with_a_transparent_corner_and_an_opaque_center`
+- red: `error[E0425]: cannot find function \`window_icon\` in this scope`
+- green: `crates/nvr-app/src/icon.rs` (`window_icon` con el RGBA de 64 px incrustado) conectado en `ViewportBuilder::with_icon`; `crates/nvr-app/build.rs` incrusta `assets/kuki.ico` como recurso del `.exe` con `windres` de mingw (sin dependencias nuevas; build.rs no tiene comportamiento probado: se verifica la seccion `.rsrc` con `objdump -h`). Iconos generados con `scripts/make-icon.sh` desde `assets/logo/mascota/kuki-mascota-v3.svg` (provisional hasta el logo final).
+- suite verde (259), lint limpio, build release OK (+80 KB).
+- commit: este
+

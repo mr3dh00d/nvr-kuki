@@ -2,6 +2,7 @@
 
 mod app;
 mod frames;
+mod icon;
 mod notices;
 mod screens;
 
@@ -58,7 +59,10 @@ fn main() -> eframe::Result<()> {
         clock: Box::new(SystemClock),
         rng: Box::new(SystemRng(clock_seed())),
     });
-    let options = eframe::NativeOptions::default();
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default().with_icon(Arc::new(icon::window_icon())),
+        ..Default::default()
+    };
     eframe::run_native(
         "nvr-kuki",
         options,

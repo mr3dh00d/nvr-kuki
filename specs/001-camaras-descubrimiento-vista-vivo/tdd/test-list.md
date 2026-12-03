@@ -307,6 +307,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U176 | El adaptador RTSP distingue "ruta no existe" (404) de `Unreachable` | FR-021 | example | DONE | `rtsp_decode::the_rtsp_source_reports_a_missing_path_as_not_found`, `the_rtsp_source_keeps_other_server_errors_as_unreachable` |
 | U177 | `interpret_response`: un estado fuera de 2xx (salvo 401) es `ProtocolError`, en ambos bordes (299 ok, 300 error) | FR-021 | example | DONE | `onvif::tests::a_non_success_status_other_than_401_is_a_protocol_error` |
 | U178 | `parse_device_info` sin `GetDeviceInformationResponse` (p. ej. una pagina web) es `ProtocolError` | FR-021, FR-006 | example | DONE | `onvif::tests::device_info_without_its_response_element_is_a_protocol_error` |
+| U179 | El icono de ventana es una imagen RGBA de 64 px con esquina transparente y centro opaco | FR-016 (identidad de la app; sin criterio propio) | example | DONE | `icon::tests::the_window_icon_is_a_64px_rgba_image_with_a_transparent_corner_and_an_opaque_center` |
 
 ## Invariants and edge cases still to place
 

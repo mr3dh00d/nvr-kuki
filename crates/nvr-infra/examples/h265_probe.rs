@@ -2,7 +2,7 @@
 //! conversión a RGBA y mide fps y CPU del proceso.
 //!
 //! Uso: `NVR_PASS=... h265-probe rtsp://IP:554/onvif2 admin [segundos]` (por defecto 60 s).
-//! La contraseña solo se lee de la variable de entorno `NVR_PASS` y nunca se imprime.
+//! La contraseña solo se lee de la variable de entorno `NVR_PASS` (o `CAM_PASSWORD`) y nunca se imprime.
 
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,7 @@ fn run() -> Result<(), String> {
     if args.len() < 2 || args.len() > 3 {
         return Err(
             "uso: h265-probe <rtsp://ip:puerto/ruta> <usuario> [segundos]\n  \
-                    la contraseña va en la variable de entorno NVR_PASS"
+                    la contraseña va en la variable de entorno NVR_PASS (o CAM_PASSWORD)"
                 .to_string(),
         );
     }
@@ -39,7 +39,10 @@ fn run() -> Result<(), String> {
         None => 60,
     };
     let password = std::env::var("NVR_PASS")
-        .map_err(|_| "falta la variable de entorno NVR_PASS con la contraseña".to_string())?;
+        .or_else(|_| std::env::var("CAM_PASSWORD"))
+        .map_err(|_| {
+            "falta la variable de entorno NVR_PASS (o CAM_PASSWORD) con la contraseña".to_string()
+        })?;
     let uri = RtspUri::parse(&args[0]).map_err(|_| "URL RTSP no válida".to_string())?;
     let creds =
         Credentials::new(&args[1], &password).map_err(|_| "usuario no válido".to_string())?;
@@ -78,7 +81,8 @@ fn run() -> Result<(), String> {
             window_frames += 1;
             total_frames += 1;
         }
-        if window_start.elapsed() >= REPORT_EVERY {
+        let finished = start.elapsed() >= Duration::from_secs(seconds);
+        if window_start.elapsed() >= REPORT_EVERY || (finished && window_frames > 0) {
             let wall = window_start.elapsed().as_secs_f64();
             let cpu_now = process_cpu_secs();
             let cpu = cpu_percent(cpu_now - window_cpu, wall, cores);

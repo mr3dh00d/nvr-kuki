@@ -58,12 +58,13 @@ impl De265Decoder {
             // SAFETY: `ctx` es válido y `more` es un entero local escribible.
             let err = unsafe { ffi::de265_decode(self.ctx, &mut more) };
             self.drain_pictures(convert, &mut latest)?;
-            if err == ffi::DE265_ERROR_WAITING_FOR_INPUT_DATA || more == 0 {
-                break;
-            }
-            if err != ffi::DE265_OK && err != ffi::DE265_ERROR_IMAGE_BUFFER_FULL {
-                failed = true;
-                break;
+            match next_step(err, more) {
+                Step::Continue => {}
+                Step::Stop => break,
+                Step::Fail => {
+                    failed = true;
+                    break;
+                }
             }
         }
         match (latest, failed) {
@@ -144,6 +145,30 @@ unsafe fn read_picture(
     }))
 }
 
+/// Qué hacer tras un `de265_decode`.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Continue,
+    Stop,
+    Fail,
+}
+
+/// Primera advertencia de libde265: los códigos desde aquí no son errores (`de265_isOK`).
+const FIRST_WARNING: c_int = 1000;
+
+fn next_step(err: c_int, more: c_int) -> Step {
+    if err == ffi::DE265_ERROR_WAITING_FOR_INPUT_DATA || more == 0 {
+        Step::Stop
+    } else if err == ffi::DE265_OK
+        || err == ffi::DE265_ERROR_IMAGE_BUFFER_FULL
+        || err >= FIRST_WARNING
+    {
+        Step::Continue
+    } else {
+        Step::Fail
+    }
+}
+
 impl Drop for De265Decoder {
     fn drop(&mut self) {
         // SAFETY: `ctx` es válido y es la única liberación.
@@ -198,6 +223,40 @@ mod tests {
         yuv420_to_rgba(2, 1, (&[y, y], 2), (&[u], 1), (&[v], 1), &mut out);
         assert_eq!(out[..4], out[4..], "los dos píxeles comparten croma y luma");
         [out[0], out[1], out[2], out[3]]
+    }
+
+    /// Cada fila usa su propia luma (fila × stride), con un stride mayor que el ancho.
+    #[test]
+    fn each_row_reads_its_own_luma_with_a_padded_stride() {
+        let y = [16, 16, 0, 0, 235, 235, 0, 0];
+        let mut out = [0u8; 16];
+        yuv420_to_rgba(2, 2, (&y, 4), (&[128], 1), (&[128], 1), &mut out);
+        assert_eq!(out[..8], [0, 0, 0, 255, 0, 0, 0, 255], "fila 0 negra");
+        assert_eq!(
+            out[8..],
+            [255, 255, 255, 255, 255, 255, 255, 255],
+            "fila 1 blanca"
+        );
+    }
+
+    /// Paso del bucle de decodificación según el código de libde265 (`de265_isOK`: advertencias >= 1000 no son error).
+    #[test]
+    fn a_decode_step_continues_on_ok_buffer_full_and_warnings_and_fails_only_on_errors() {
+        const WARNING: c_int = 1002;
+        const ERROR: c_int = 8;
+        assert_eq!(next_step(ffi::DE265_OK, 1), Step::Continue);
+        assert_eq!(
+            next_step(ffi::DE265_ERROR_IMAGE_BUFFER_FULL, 1),
+            Step::Continue
+        );
+        assert_eq!(next_step(WARNING, 1), Step::Continue);
+        assert_eq!(next_step(999, 1), Step::Fail);
+        assert_eq!(next_step(ERROR, 1), Step::Fail);
+        assert_eq!(next_step(ffi::DE265_OK, 0), Step::Stop);
+        assert_eq!(
+            next_step(ffi::DE265_ERROR_WAITING_FOR_INPUT_DATA, 1),
+            Step::Stop
+        );
     }
 
     #[test]

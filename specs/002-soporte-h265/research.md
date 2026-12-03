@@ -68,6 +68,20 @@
 - **Riesgo aceptado**: el cableado del resto (sesión, perfiles, plan B) continúa mientras se mide, porque solo depende
   del puerto `FrameDecoder` y es necesario con cualquier decodificador.
 
+- **Resultado (2026-12-03, T017)**: medido por el agente en el PC de la familia (AMD A10-9620P, 4 núcleos lógicos)
+  contra la Yoosee 192.168.1.171. Ambos streams son H.265 (no hay H.264 en la cámara).
+
+  | Stream | Resolución | fps | CPU del proceso |
+  |---|---|---|---|
+  | `/onvif2` (cuadrícula) | 640×360 | 13,7 promedio | 3,3 % promedio |
+  | `/onvif1` (ampliada) | 1920×1080 | 9,0 promedio (14,3 estable; 3,6 en los primeros 5 s) | 12 % promedio, 19,1 % máx. |
+
+  Cumple SC-002/SC-003 (`/onvif2` ≥ 10 fps, ≤ 50 % CPU) con margen. R1 confirmado: la cámara envía VPS/SPS/PPS en
+  banda. El arranque lento del principal es la espera del primer IDR; la sesión ya muestra "Conectando" hasta el
+  primer cuadro. Errores del prototipo reportados y corregidos: el último tramo no se imprimía ni contaba para el
+  máximo; ahora acepta también `CAM_PASSWORD`.
+
 ## R7. Tamaño del ejecutable
 
 - **Decision**: medir tras el build; objetivo total < 15 MB (SC-005). Estimado 6–7 MB.
+- **Resultado (T020)**: `nvr-kuki.exe` 5 988 352 bytes (5,7 MiB; v1.0.1: 4,8 MB); `h265-probe.exe` 2,7 MB. Solo DLLs del sistema.

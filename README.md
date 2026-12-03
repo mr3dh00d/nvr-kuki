@@ -25,14 +25,14 @@ cámaras.
   video RTSP (por ejemplo, Yoosee).
 - **Guarda las contraseñas cifradas** con la protección de datos de Windows (DPAPI). Nunca quedan en texto plano,
   ni en la configuración ni en los registros.
-- **Muestra todas las cámaras en vivo** en una cuadrícula (H.264 por RTSP). Si una cámara se desconecta, marca
+- **Muestra todas las cámaras en vivo** en una cuadrícula (H.264 o H.265 por RTSP). Si una cámara se desconecta, marca
   "Sin señal", las demás siguen funcionando y se reconecta sola.
 - **Todo en español claro** y todo local: no hay cuentas, servidores ni nube de por medio.
 
 ## Requisitos
 
 - Windows 7 SP1, 8 o 10 (64 bits).
-- Cámaras IP en la misma red que el computador (ONVIF o RTSP con H.264).
+- Cámaras IP en la misma red que el computador (ONVIF o RTSP con H.264 o H.265).
 
 Es un solo `.exe` y no necesita instalación. La configuración queda en `%APPDATA%\nvr-kuki`.
 
@@ -58,7 +58,7 @@ estricto. La especificación, el plan y las tareas están en [`specs/`](specs/00
 | Crate | Qué contiene |
 |---|---|
 | `crates/nvr-domain` | Lógica pura: descubrimiento, credenciales, sesiones de video. Sin red ni disco. |
-| `crates/nvr-infra` | Adaptadores: UDP, HTTP/SOAP (ONVIF), RTSP, H.264 (openh264), disco, DPAPI. |
+| `crates/nvr-infra` | Adaptadores: UDP, HTTP/SOAP (ONVIF), RTSP, H.264 (openh264), H.265 (libde265), disco, DPAPI. |
 | `crates/nvr-app` | La interfaz (egui) y el armado de la aplicación. |
 | `tests` | Tests de aceptación e integración contra cámaras falsas en loopback. |
 

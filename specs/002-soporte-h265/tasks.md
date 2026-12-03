@@ -46,7 +46,7 @@ registra en `tdd/cycle-log.md`. Los ids `[Axx]`/`[Uxx]` remiten a `tdd/test-list
 ## Phase 4: User Story 2 - El equipo antiguo sigue respondiendo (P2)
 
 - [x] T016 [US2] Test de aceptación [A7] (degradación por carga con una cámara H.265) en `tests/acceptance/us5_h265.rs`; si falla, ajustar `session.rs`
-- [ ] T017 [US2] Medición con el prototipo en el PC de la familia (quickstart §1) registrada en `research.md` R6 (requiere al usuario)
+- [x] T017 [US2] Medición con el prototipo en el PC de la familia (quickstart §1) registrada en `research.md` R6 (requiere al usuario)
 
 ## Phase 5: User Story 3 - Preferir el formato más liviano (P3)
 
@@ -54,9 +54,9 @@ registra en `tdd/cycle-log.md`. Los ids `[Axx]`/`[Uxx]` remiten a `tdd/test-list
 
 ## Phase 6: Polish
 
-- [ ] T019 Mutación de `h265_rtp.rs`, `onvif.rs`, `session.rs`, `probe.rs`, `camera.rs` (≥ 80 %, sin `MISSED` nuevos sin justificar) y de `nvr-infra/src/h265.rs` con `--test-workspace=true`
-- [ ] T020 Suite, lint, build release; tamaño del `.exe` < 15 MB (SC-005) registrado en `research.md` R7
-- [ ] T021 Actualizar `CLAUDE.md` (stack: libde265) y `README.md`
+- [x] T019 Mutación de `h265_rtp.rs`, `onvif.rs`, `session.rs`, `probe.rs`, `camera.rs` (≥ 80 %, sin `MISSED` nuevos sin justificar) y de `nvr-infra/src/h265.rs` con `--test-workspace=true`
+- [x] T020 Suite, lint, build release; tamaño del `.exe` < 15 MB (SC-005) registrado en `research.md` R7
+- [x] T021 Actualizar `CLAUDE.md` (stack: libde265) y `README.md`
 - [ ] T022 Release v1.1.0 en GitHub con `nvr-kuki.exe`, `h265-probe.exe` y sus `.sha256`
 - [ ] T023 Escenarios manuales de `quickstart.md` §2 en Windows con la Yoosee (requiere al usuario)
 

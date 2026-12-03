@@ -1,6 +1,6 @@
 # nvr-kuki
 
-NVR local y liviano para las cámaras IP de la familia. App de escritorio nativa en Rust con egui (sin navegador), compatible con Windows 7/8/10. Los principios están en `.specify/memory/constitution.md`; el stack está en `specs/001-camaras-descubrimiento-vista-vivo/plan.md` (Rust 1.77.2 fijado por Windows 7, workspace `nvr-domain` / `nvr-infra` / `nvr-app`).
+NVR local y liviano para las cámaras IP de la familia. App de escritorio nativa en Rust con egui (sin navegador), compatible con Windows 7/8/10. Los principios están en `.specify/memory/constitution.md`; el stack está en `specs/001-camaras-descubrimiento-vista-vivo/plan.md` (Rust 1.77.2 fijado por Windows 7, workspace `nvr-domain` / `nvr-infra` / `nvr-app`). La feature 002 agrega H.265: libde265 1.0.19 vendorizada en `third_party/` (LGPL-3.0) y compilada por `crates/libde265-sys`; plan en `specs/002-soporte-h265/plan.md`.
 
 ## Flujo de trabajo: SDD + TDD
 

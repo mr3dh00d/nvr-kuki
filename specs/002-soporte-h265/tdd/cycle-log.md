@@ -207,3 +207,14 @@ existed and failed before the implementation.
 - mutation (nvr-domain: session, onvif, probe, camera, store): 292 mutantes, 261 caught, 30 unviable, 1 timeout
   (`session.rs:151` `||`->`&&` en `CameraSession::run`: bucle infinito, preexistente), 0 MISSED.
 - commit: none
+
+## Cycle 16: decodificador ante advertencias de libde265 y fila×stride (T019, revisión del lead)
+
+- test: `h265::tests::a_decode_step_continues_on_ok_buffer_full_and_warnings_and_fails_only_on_errors`, `h265::tests::each_row_reads_its_own_luma_with_a_padded_stride`
+- red: `error[E0433]: failed to resolve: use of undeclared type \`Step\`` (primer test); el segundo nace verde, rojo retroactivo con el mutante escapado `row * y.1` → `row / y.1`: `h265.rs:235:9: fila 1 blanca left: [0, 0, 0, 255, 0, 0, 0, 255] right: [255, 255, 255, 255, 255, 255, 255, 255]`
+- green: `next_step(err, more)` puro: advertencias (≥ 1000, como `de265_isOK`) continúan; antes cortaban la decodificación y podían perder cuadros con una cámara real.
+- mutacion `h265.rs` (`--test-workspace=true`): 73 mutantes, 69 caught, 3 unviable, 1 missed: `Drop for De265Decoder` → `()` (solo fuga memoria, no observable en tests; aceptado). `cpu.rs`: 0 missed. Dominio (fase 3): 0 missed.
+- prototipo (herramienta, sin test propio): el último tramo se imprime y cuenta para el máximo; acepta `CAM_PASSWORD`.
+- suite verde (319), lint limpio.
+- commit: este
+

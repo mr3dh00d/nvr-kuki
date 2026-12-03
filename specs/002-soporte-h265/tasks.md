@@ -57,7 +57,7 @@ registra en `tdd/cycle-log.md`. Los ids `[Axx]`/`[Uxx]` remiten a `tdd/test-list
 - [x] T019 Mutación de `h265_rtp.rs`, `onvif.rs`, `session.rs`, `probe.rs`, `camera.rs` (≥ 80 %, sin `MISSED` nuevos sin justificar) y de `nvr-infra/src/h265.rs` con `--test-workspace=true`
 - [x] T020 Suite, lint, build release; tamaño del `.exe` < 15 MB (SC-005) registrado en `research.md` R7
 - [x] T021 Actualizar `CLAUDE.md` (stack: libde265) y `README.md`
-- [ ] T022 Release v1.1.0 en GitHub con `nvr-kuki.exe`, `h265-probe.exe` y sus `.sha256`
+- [x] T022 Release v1.1.0 en GitHub con `nvr-kuki.exe`, `h265-probe.exe` y sus `.sha256`
 - [ ] T023 Escenarios manuales de `quickstart.md` §2 en Windows con la Yoosee (requiere al usuario)
 
 ## Dependencies & Execution Order

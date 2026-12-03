@@ -1,0 +1,605 @@
+//! Sesión de una cámara en la vista en vivo: máquina de estados de `CameraStatus`
+//! (data-model.md) manejada paso a paso con los puertos inyectados.
+
+use std::time::{Duration, Instant};
+
+use crate::camera::{Codec, Credentials, RtspUri, SavedCamera};
+use crate::ports::{Clock, Frame, FrameDecoder, Rng, StreamError, VideoSource, VideoStream};
+
+/// Plazo de cada lectura del stream y de cada tramo de espera: la sesión vuelve a quien la maneja
+/// con esta frecuencia para poder cancelarla.
+const READ_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Sin datos durante este tiempo, la cámara queda sin señal (contracts/onvif-usage.md §3).
+const NO_DATA_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Tope de la espera entre intentos (1, 2, 4, 8 y luego 15 s).
+const MAX_WAIT: Duration = Duration::from_secs(15);
+
+/// Estado de una cámara en la vista en vivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CameraStatus {
+    Connecting,
+    Live,
+    NoSignal,
+    Unsupported,
+    AuthFailed,
+}
+
+/// Puertos que necesita cada paso de la sesión.
+pub struct SessionEnv<'a> {
+    pub source: &'a dyn VideoSource,
+    pub decoder: &'a mut dyn FrameDecoder,
+    pub clock: &'a dyn Clock,
+    pub rng: &'a mut dyn Rng,
+    pub sink: &'a mut dyn FnMut(Frame),
+}
+
+/// Sesión de una cámara guardada.
+pub struct CameraSession {
+    status: CameraStatus,
+    grid_uri: RtspUri,
+    full_uri: RtspUri,
+    /// Ampliada: se abre el stream completo en vez del de la cuadrícula.
+    zoomed: bool,
+    credentials: Credentials,
+    stream: Option<Box<dyn VideoStream>>,
+    /// Última vez que el stream entregó datos (o se abrió).
+    last_data: Instant,
+    /// Cuándo se vuelve a intentar tras perder la señal.
+    retry_at: Instant,
+    /// Intentos fallidos seguidos desde la última vez que hubo señal.
+    failures: u32,
+}
+
+impl CameraSession {
+    pub fn new(camera: &SavedCamera) -> Self {
+        let status = if camera.auth_failed {
+            CameraStatus::AuthFailed
+        } else if camera.streams.codec != Codec::H264 {
+            CameraStatus::Unsupported
+        } else {
+            CameraStatus::Connecting
+        };
+        CameraSession {
+            status,
+            grid_uri: camera.streams.grid_uri.clone(),
+            full_uri: camera.streams.full_uri.clone(),
+            zoomed: false,
+            credentials: camera.credentials.clone(),
+            stream: None,
+            last_data: Instant::now(),
+            retry_at: Instant::now(),
+            failures: 0,
+        }
+    }
+
+    pub fn status(&self) -> CameraStatus {
+        self.status
+    }
+
+    /// `Unsupported` y `AuthFailed` no se reintentan solos: la sesión ya no tiene nada que hacer.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self.status,
+            CameraStatus::Unsupported | CameraStatus::AuthFailed
+        )
+    }
+
+    /// Amplía o restaura la cámara: cambia de stream (full o grid) y vuelve a conectar.
+    pub fn set_zoomed(&mut self, zoomed: bool) {
+        if zoomed == self.zoomed {
+            return;
+        }
+        self.zoomed = zoomed;
+        if matches!(self.status, CameraStatus::Connecting | CameraStatus::Live) {
+            self.stream = None;
+            self.status = CameraStatus::Connecting;
+        }
+    }
+
+    fn uri(&self) -> &RtspUri {
+        if self.zoomed {
+            &self.full_uri
+        } else {
+            &self.grid_uri
+        }
+    }
+
+    /// Da pasos hasta que `until` (consultada tras cada paso, con acceso a la sesión) lo pida.
+    pub fn run(&mut self, env: &mut SessionEnv, until: &mut dyn FnMut(&mut CameraSession) -> bool) {
+        loop {
+            self.step(env);
+            let stop = until(self);
+            if stop || self.is_terminal() {
+                break;
+            }
+        }
+    }
+
+    /// Un paso: espera, abre el stream o lee una unidad de acceso (como mucho `READ_TIMEOUT`).
+    pub fn step(&mut self, env: &mut SessionEnv) {
+        match self.status {
+            CameraStatus::Unsupported | CameraStatus::AuthFailed => {}
+            CameraStatus::NoSignal => self.wait_to_retry(env.clock),
+            CameraStatus::Connecting | CameraStatus::Live => match self.stream.take() {
+                None => self.open_stream(env),
+                Some(stream) => self.read_stream(stream, env),
+            },
+        }
+    }
+
+    fn wait_to_retry(&mut self, clock: &dyn Clock) {
+        let now = clock.now();
+        if now < self.retry_at {
+            clock.sleep((self.retry_at - now).min(READ_TIMEOUT));
+        }
+        if clock.now() >= self.retry_at {
+            self.status = CameraStatus::Connecting;
+        }
+    }
+
+    fn open_stream(&mut self, env: &mut SessionEnv) {
+        match env.source.open(self.uri(), &self.credentials) {
+            Ok(stream) => {
+                self.stream = Some(stream);
+                self.last_data = env.clock.now();
+            }
+            Err(error) => self.fail(error, env),
+        }
+    }
+
+    fn read_stream(&mut self, mut stream: Box<dyn VideoStream>, env: &mut SessionEnv) {
+        match stream.next_access_unit(READ_TIMEOUT) {
+            Ok(unit) => {
+                self.last_data = env.clock.now();
+                if let Ok(Some(frame)) = env.decoder.decode(&unit) {
+                    (env.sink)(frame);
+                    self.status = CameraStatus::Live;
+                    self.failures = 0;
+                }
+                self.stream = Some(stream);
+            }
+            Err(StreamError::Timeout) if env.clock.now() - self.last_data < NO_DATA_TIMEOUT => {
+                self.stream = Some(stream);
+            }
+            Err(error) => self.fail(error, env),
+        }
+    }
+
+    /// Un fallo del stream: terminal si no hay códec o credenciales válidas; si no, sin señal.
+    fn fail(&mut self, error: StreamError, env: &mut SessionEnv) {
+        match error {
+            StreamError::UnsupportedCodec => self.status = CameraStatus::Unsupported,
+            StreamError::CredentialsRejected => self.status = CameraStatus::AuthFailed,
+            _ => self.lose_signal(env.clock, env.rng),
+        }
+    }
+
+    fn lose_signal(&mut self, clock: &dyn Clock, rng: &mut dyn Rng) {
+        self.status = CameraStatus::NoSignal;
+        let backoff = Duration::from_secs(1 << self.failures.min(4)).min(MAX_WAIT);
+        let jitter = Duration::from_millis(rng.next_u64() % 1_000);
+        self.retry_at = clock.now() + backoff + jitter;
+        self.failures = self.failures.saturating_add(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::{CameraName, Codec, Credentials, DeviceId, RtspUri, StreamSelection};
+    use crate::ports::{AccessUnit, DecodeError, StreamError, VideoStream};
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::time::{Duration, Instant};
+
+    const GRID_URI: &str = "rtsp://192.168.1.64:554/sub";
+    const FULL_URI: &str = "rtsp://192.168.1.64:554/main";
+
+    fn camera() -> SavedCamera {
+        SavedCamera {
+            device_id: DeviceId("urn:uuid:test".to_string()),
+            name: CameraName::parse("Entrada").unwrap(),
+            service_url: "http://192.168.1.64/onvif/device_service".to_string(),
+            credentials: Credentials::new("admin", "secreta").unwrap(),
+            streams: StreamSelection {
+                grid_uri: RtspUri::parse(GRID_URI).unwrap(),
+                full_uri: RtspUri::parse(FULL_URI).unwrap(),
+                codec: Codec::H264,
+            },
+            auth_failed: false,
+            extra: Default::default(),
+        }
+    }
+
+    fn unit() -> AccessUnit {
+        AccessUnit(vec![0, 0, 0, 1, 0x65])
+    }
+
+    fn frame() -> Frame {
+        Frame {
+            width: 2,
+            height: 2,
+            rgba: vec![7; 16],
+        }
+    }
+
+    /// Reloj simulado que solo avanza cuando la prueba lo manda.
+    struct TestClock {
+        start: Instant,
+        elapsed: Cell<Duration>,
+    }
+
+    impl Clock for TestClock {
+        fn now(&self) -> Instant {
+            self.start + self.elapsed.get()
+        }
+
+        fn unix_secs(&self) -> i64 {
+            0
+        }
+
+        fn sleep(&self, d: Duration) {
+            self.elapsed.set(self.elapsed.get() + d);
+        }
+    }
+
+    /// Aleatoriedad fija.
+    struct FixedRng(u64);
+
+    impl Rng for FixedRng {
+        fn next_u64(&mut self) -> u64 {
+            self.0
+        }
+    }
+
+    /// Un intento de abrir el stream: falla o entrega unidades y luego se queda sin datos.
+    type Attempt = Result<Vec<Result<AccessUnit, StreamError>>, StreamError>;
+
+    /// Fuente que reparte un intento por cada `open` y recuerda las URI pedidas.
+    struct ScriptSource {
+        attempts: RefCell<VecDeque<Attempt>>,
+        opened: RefCell<Vec<String>>,
+    }
+
+    struct ScriptStream(VecDeque<Result<AccessUnit, StreamError>>);
+
+    impl VideoSource for ScriptSource {
+        fn open(
+            &self,
+            uri: &crate::camera::RtspUri,
+            _creds: &Credentials,
+        ) -> Result<Box<dyn VideoStream>, StreamError> {
+            self.opened.borrow_mut().push(uri.as_str().to_string());
+            match self.attempts.borrow_mut().pop_front() {
+                Some(Ok(units)) => Ok(Box::new(ScriptStream(units.into()))),
+                Some(Err(error)) => Err(error),
+                None => Err(StreamError::Unreachable),
+            }
+        }
+    }
+
+    impl VideoStream for ScriptStream {
+        fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
+            self.0.pop_front().unwrap_or(Err(StreamError::Timeout))
+        }
+    }
+
+    /// Decodificador que responde en orden y, agotado, da un cuadro por unidad.
+    struct ScriptDecoder(VecDeque<Result<Option<Frame>, DecodeError>>);
+
+    impl FrameDecoder for ScriptDecoder {
+        fn decode(&mut self, _unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
+            self.0.pop_front().unwrap_or_else(|| Ok(Some(frame())))
+        }
+    }
+
+    /// Una sesión con todos sus dobles.
+    struct Rig {
+        session: CameraSession,
+        source: ScriptSource,
+        decoder: ScriptDecoder,
+        clock: TestClock,
+        rng: FixedRng,
+        frames: Vec<Frame>,
+    }
+
+    impl Rig {
+        fn new(attempts: Vec<Attempt>) -> Self {
+            Rig {
+                session: CameraSession::new(&camera()),
+                source: ScriptSource {
+                    attempts: RefCell::new(attempts.into()),
+                    opened: RefCell::new(Vec::new()),
+                },
+                decoder: ScriptDecoder(VecDeque::new()),
+                clock: TestClock {
+                    start: Instant::now(),
+                    elapsed: Cell::new(Duration::ZERO),
+                },
+                rng: FixedRng(0),
+                frames: Vec::new(),
+            }
+        }
+
+        /// Desde `Connecting`: un intento que falla y cuánto dura la espera hasta el siguiente.
+        fn wait_after_a_failed_attempt(&mut self) -> Duration {
+            assert_eq!(self.step(), CameraStatus::NoSignal, "el intento falla");
+            let lost_at = self.clock.elapsed.get();
+            let mut steps = 0;
+            while self.step() == CameraStatus::NoSignal {
+                steps += 1;
+                assert!(steps < 1_000, "la espera nunca termina");
+            }
+            self.clock.elapsed.get() - lost_at
+        }
+
+        fn run(&mut self, until: &mut dyn FnMut(&mut CameraSession) -> bool) {
+            let frames = &mut self.frames;
+            self.session.run(
+                &mut SessionEnv {
+                    source: &self.source,
+                    decoder: &mut self.decoder,
+                    clock: &self.clock,
+                    rng: &mut self.rng,
+                    sink: &mut |f| frames.push(f),
+                },
+                until,
+            );
+        }
+
+        fn step(&mut self) -> CameraStatus {
+            let frames = &mut self.frames;
+            self.session.step(&mut SessionEnv {
+                source: &self.source,
+                decoder: &mut self.decoder,
+                clock: &self.clock,
+                rng: &mut self.rng,
+                sink: &mut |f| frames.push(f),
+            });
+            self.session.status()
+        }
+    }
+
+    #[test]
+    fn connecting_becomes_live_with_the_first_decoded_frame() {
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit()), Ok(unit())])]);
+        rig.decoder.0.push_back(Ok(None));
+
+        assert_eq!(rig.session.status(), CameraStatus::Connecting);
+        assert_eq!(rig.step(), CameraStatus::Connecting, "abrir el stream");
+        assert_eq!(rig.step(), CameraStatus::Connecting, "unidad sin cuadro");
+        assert_eq!(rig.step(), CameraStatus::Live, "primer cuadro");
+    }
+
+    #[test]
+    fn every_decoded_frame_is_delivered_to_the_sink() {
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit()), Ok(unit()), Ok(unit())])]);
+        rig.decoder.0.push_back(Ok(None));
+
+        for _ in 0..5 {
+            rig.step();
+        }
+
+        assert_eq!(rig.frames, vec![frame(), frame()]);
+    }
+
+    #[test]
+    fn live_stays_live_at_9_9_seconds_without_data_and_goes_no_signal_at_10() {
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit())])]);
+        rig.step();
+        assert_eq!(rig.step(), CameraStatus::Live);
+
+        rig.clock.sleep(Duration::from_millis(9_900));
+        assert_eq!(rig.step(), CameraStatus::Live);
+
+        rig.clock.sleep(Duration::from_millis(100));
+        assert_eq!(rig.step(), CameraStatus::NoSignal);
+    }
+
+    #[test]
+    fn a_failure_opening_the_stream_goes_from_connecting_to_no_signal() {
+        let mut rig = Rig::new(vec![Err(StreamError::Unreachable)]);
+
+        assert_eq!(rig.session.status(), CameraStatus::Connecting);
+        assert_eq!(rig.step(), CameraStatus::NoSignal);
+    }
+
+    #[test]
+    fn no_signal_goes_back_to_connecting_when_the_wait_is_over() {
+        let mut rig = Rig::new(vec![Err(StreamError::Unreachable), Ok(vec![Ok(unit())])]);
+        assert_eq!(rig.step(), CameraStatus::NoSignal);
+
+        let mut steps = 0;
+        while rig.step() == CameraStatus::NoSignal {
+            steps += 1;
+            assert!(steps < 10, "la espera nunca termina");
+        }
+
+        assert_eq!(rig.session.status(), CameraStatus::Connecting);
+        assert_eq!(rig.clock.elapsed.get(), Duration::from_secs(1));
+        assert_eq!(
+            rig.source.opened.borrow().len(),
+            1,
+            "no abre antes de tiempo"
+        );
+    }
+
+    #[test]
+    fn successive_waits_are_1_2_4_and_8_seconds() {
+        let mut rig = Rig::new(Vec::new());
+
+        let waits: Vec<Duration> = (0..4).map(|_| rig.wait_after_a_failed_attempt()).collect();
+
+        let seconds = Duration::from_secs;
+        assert_eq!(waits, vec![seconds(1), seconds(2), seconds(4), seconds(8)]);
+    }
+
+    #[test]
+    fn the_wait_is_capped_at_15_seconds() {
+        let mut rig = Rig::new(Vec::new());
+
+        let waits: Vec<Duration> = (0..7).map(|_| rig.wait_after_a_failed_attempt()).collect();
+
+        let seconds: Vec<u64> = waits.iter().map(Duration::as_secs).collect();
+        assert_eq!(seconds, vec![1, 2, 4, 8, 15, 15, 15]);
+    }
+
+    #[test]
+    fn the_rng_jitter_adds_between_0_and_1_second_to_each_wait() {
+        let mut rig = Rig::new(Vec::new());
+        let mut wait_with_rng = |value: u64| {
+            rig.rng.0 = value;
+            rig.wait_after_a_failed_attempt()
+        };
+
+        let waits = [
+            wait_with_rng(250),
+            wait_with_rng(999),
+            wait_with_rng(1_500),
+            wait_with_rng(1_000),
+        ];
+
+        let millis: Vec<u128> = waits.iter().map(Duration::as_millis).collect();
+        assert_eq!(millis, vec![1_250, 2_999, 4_500, 8_000]);
+    }
+
+    #[test]
+    fn reaching_live_resets_the_next_wait_to_one_second() {
+        let mut rig = Rig::new(vec![
+            Err(StreamError::Unreachable),
+            Err(StreamError::Unreachable),
+            Ok(vec![Ok(unit())]),
+        ]);
+        rig.wait_after_a_failed_attempt();
+        rig.wait_after_a_failed_attempt();
+        rig.step();
+        assert_eq!(rig.step(), CameraStatus::Live);
+        rig.clock.sleep(NO_DATA_TIMEOUT);
+
+        let wait = rig.wait_after_a_failed_attempt();
+
+        assert_eq!(wait, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn by_default_the_session_opens_the_grid_uri() {
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit())])]);
+
+        rig.step();
+
+        assert_eq!(*rig.source.opened.borrow(), vec![GRID_URI]);
+    }
+
+    #[test]
+    fn zooming_reopens_the_stream_with_the_full_uri_and_unzooming_restores_the_grid() {
+        let live = || Ok(vec![Ok(unit())]);
+        let mut rig = Rig::new(vec![live(), live(), live()]);
+        rig.step();
+        assert_eq!(rig.step(), CameraStatus::Live);
+
+        rig.session.set_zoomed(true);
+        assert_eq!(rig.session.status(), CameraStatus::Connecting);
+        rig.step();
+        assert_eq!(rig.step(), CameraStatus::Live);
+
+        rig.session.set_zoomed(false);
+        rig.step();
+        rig.step();
+
+        assert_eq!(
+            *rig.source.opened.borrow(),
+            vec![GRID_URI, FULL_URI, GRID_URI]
+        );
+    }
+
+    #[test]
+    fn a_codec_that_is_not_h264_leaves_the_session_unsupported_without_retrying() {
+        let mut rig = Rig::new(vec![Err(StreamError::UnsupportedCodec)]);
+
+        assert_eq!(rig.step(), CameraStatus::Unsupported);
+        rig.clock.sleep(Duration::from_secs(120));
+        for _ in 0..5 {
+            assert_eq!(rig.step(), CameraStatus::Unsupported);
+        }
+
+        assert_eq!(rig.source.opened.borrow().len(), 1);
+    }
+
+    #[test]
+    fn rejected_credentials_leave_the_session_auth_failed_without_retrying() {
+        let mut rig = Rig::new(vec![Err(StreamError::CredentialsRejected)]);
+
+        assert_eq!(rig.step(), CameraStatus::AuthFailed);
+        rig.clock.sleep(Duration::from_secs(120));
+        for _ in 0..5 {
+            assert_eq!(rig.step(), CameraStatus::AuthFailed);
+        }
+
+        assert_eq!(rig.source.opened.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_stream_that_closes_while_live_goes_no_signal_at_once() {
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit()), Err(StreamError::Closed)])]);
+        rig.step();
+        assert_eq!(rig.step(), CameraStatus::Live);
+
+        assert_eq!(rig.step(), CameraStatus::NoSignal);
+        assert_eq!(rig.clock.elapsed.get(), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_saved_camera_that_is_not_h264_starts_unsupported_and_never_opens_a_stream() {
+        let mut saved = camera();
+        saved.streams.codec = Codec::Unsupported("h265".to_string());
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit())])]);
+        rig.session = CameraSession::new(&saved);
+
+        assert_eq!(rig.session.status(), CameraStatus::Unsupported);
+        assert_eq!(rig.step(), CameraStatus::Unsupported);
+        assert!(rig.source.opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_saved_camera_with_an_undecryptable_password_starts_auth_failed_and_never_opens() {
+        let mut saved = camera();
+        saved.auth_failed = true;
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit())])]);
+        rig.session = CameraSession::new(&saved);
+
+        assert_eq!(rig.session.status(), CameraStatus::AuthFailed);
+        assert_eq!(rig.step(), CameraStatus::AuthFailed);
+        assert!(rig.source.opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn run_keeps_stepping_until_the_caller_asks_to_stop() {
+        let units = (0..10).map(|_| Ok(unit())).collect();
+        let mut rig = Rig::new(vec![Ok(units)]);
+        let mut checks = 0;
+
+        rig.run(&mut |_| {
+            checks += 1;
+            checks == 4
+        });
+
+        assert_eq!(checks, 4);
+        assert_eq!(rig.frames.len(), 3, "un paso abre el stream y tres leen");
+    }
+
+    #[test]
+    fn run_returns_by_itself_when_the_session_becomes_terminal() {
+        let mut rig = Rig::new(vec![Err(StreamError::CredentialsRejected)]);
+        let mut checks = 0;
+
+        rig.run(&mut |_| {
+            checks += 1;
+            checks > 1_000
+        });
+
+        assert_eq!(rig.session.status(), CameraStatus::AuthFailed);
+        assert_eq!(checks, 1, "se detiene en el primer estado terminal");
+    }
+}

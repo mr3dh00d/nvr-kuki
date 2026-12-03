@@ -1,0 +1,323 @@
+//! Dobles en memoria de los puertos del dominio (solo límites externos).
+#![allow(dead_code)]
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::net::Ipv4Addr;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use nvr_domain::camera::{Credentials, RtspUri};
+use nvr_domain::onvif::password_digest;
+use nvr_domain::ports::{
+    AccessUnit, Clock, ConfigStorage, DecodeError, DiscoveryTransport, Frame, FrameDecoder,
+    HttpResponse, IoError, NetError, RawReply, Rng, SecretError, SecretProtector, SoapTransport,
+    StreamError, VideoSource, VideoStream,
+};
+
+/// Red de descubrimiento con respuestas predefinidas por interfaz.
+pub struct FakeDiscovery {
+    pub interfaces: Vec<Ipv4Addr>,
+    pub replies: Vec<(Ipv4Addr, Vec<RawReply>)>,
+    pub error: Option<NetError>,
+    pub probes_sent: RefCell<Vec<(Ipv4Addr, String)>>,
+}
+
+impl DiscoveryTransport for FakeDiscovery {
+    fn probe(
+        &self,
+        iface: Ipv4Addr,
+        message: &str,
+        _deadline: Duration,
+    ) -> Result<Vec<RawReply>, NetError> {
+        self.probes_sent
+            .borrow_mut()
+            .push((iface, message.to_string()));
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        Ok(self
+            .replies
+            .iter()
+            .filter(|(i, _)| *i == iface)
+            .flat_map(|(_, r)| r.clone())
+            .collect())
+    }
+
+    fn local_interfaces(&self) -> Vec<Ipv4Addr> {
+        self.interfaces.clone()
+    }
+}
+
+/// SOAP con respuestas en cola; registra cada solicitud.
+pub struct FakeSoap {
+    pub responses: RefCell<VecDeque<Result<HttpResponse, NetError>>>,
+    pub requests: RefCell<Vec<(String, String)>>,
+}
+
+impl SoapTransport for FakeSoap {
+    fn post(&self, url: &str, body: &str, _timeout: Duration) -> Result<HttpResponse, NetError> {
+        self.requests
+            .borrow_mut()
+            .push((url.to_string(), body.to_string()));
+        self.responses
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or(Err(NetError::Unreachable))
+    }
+}
+
+/// Cómo se comporta la cámara falsa en el momento actual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedMode {
+    /// Entrega una unidad de acceso en cada lectura.
+    Live,
+    /// Conectada pero sin enviar datos: cada lectura agota su plazo y avanza el reloj.
+    Stalled,
+    /// Apagada: abrir el stream falla.
+    Down,
+}
+
+/// Estado compartido de una cámara falsa; la prueba cambia el modo mientras las sesiones corren.
+pub struct FeedState {
+    pub mode: Cell<FeedMode>,
+    pub clock: Rc<FakeClock>,
+    pub opened: RefCell<Vec<String>>,
+    pub open_error: RefCell<Option<StreamError>>,
+}
+
+/// Fuente de video de una cámara falsa: `VideoSource` sobre un `FeedState`.
+pub struct FakeFeed(pub Rc<FeedState>);
+
+impl FakeFeed {
+    pub fn new(clock: &Rc<FakeClock>) -> Self {
+        FakeFeed(Rc::new(FeedState {
+            mode: Cell::new(FeedMode::Live),
+            clock: Rc::clone(clock),
+            opened: RefCell::new(Vec::new()),
+            open_error: RefCell::new(None),
+        }))
+    }
+
+    pub fn set_mode(&self, mode: FeedMode) {
+        self.0.mode.set(mode);
+    }
+
+    pub fn opened(&self) -> Vec<String> {
+        self.0.opened.borrow().clone()
+    }
+}
+
+struct FeedStream(Rc<FeedState>);
+
+impl VideoSource for FakeFeed {
+    fn open(
+        &self,
+        uri: &RtspUri,
+        _creds: &Credentials,
+    ) -> Result<Box<dyn VideoStream>, StreamError> {
+        self.0.opened.borrow_mut().push(uri.as_str().to_string());
+        if let Some(error) = self.0.open_error.borrow().clone() {
+            return Err(error);
+        }
+        if self.0.mode.get() == FeedMode::Down {
+            return Err(StreamError::Unreachable);
+        }
+        Ok(Box::new(FeedStream(Rc::clone(&self.0))))
+    }
+}
+
+impl VideoStream for FeedStream {
+    fn next_access_unit(&mut self, timeout: Duration) -> Result<AccessUnit, StreamError> {
+        match self.0.mode.get() {
+            FeedMode::Live => Ok(AccessUnit(vec![0, 0, 0, 1, 0x65])),
+            FeedMode::Stalled => {
+                self.0.clock.sleep(timeout);
+                Err(StreamError::Timeout)
+            }
+            FeedMode::Down => Err(StreamError::Closed),
+        }
+    }
+}
+
+/// Decodificador falso: cada unidad de acceso da un cuadro RGBA de 2x2.
+pub struct FakeDecoder;
+
+impl FrameDecoder for FakeDecoder {
+    fn decode(&mut self, _unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
+        Ok(Some(Frame {
+            width: 2,
+            height: 2,
+            rgba: vec![0x80; 16],
+        }))
+    }
+}
+
+/// 2024-03-09T14:30:00Z.
+pub const FAKE_UNIX_SECS: i64 = 1_709_994_600;
+
+/// Reloj simulado: `sleep` solo avanza la hora simulada.
+pub struct FakeClock {
+    start: Instant,
+    elapsed: Cell<Duration>,
+    unix: i64,
+}
+
+impl FakeClock {
+    pub fn new() -> Self {
+        FakeClock {
+            start: Instant::now(),
+            elapsed: Cell::new(Duration::ZERO),
+            unix: FAKE_UNIX_SECS,
+        }
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.elapsed.get()
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Instant {
+        self.start + self.elapsed.get()
+    }
+
+    fn unix_secs(&self) -> i64 {
+        self.unix + self.elapsed.get().as_secs() as i64
+    }
+
+    fn sleep(&self, d: Duration) {
+        self.elapsed.set(self.elapsed.get() + d);
+    }
+}
+
+/// Aleatoriedad determinista: contador desde una semilla.
+pub struct FakeRng(pub u64);
+
+impl Rng for FakeRng {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(1);
+        self.0
+    }
+}
+
+/// Protector reversible (XOR con 0x5A) que se distingue del texto en claro.
+pub struct FakeProtector;
+
+impl SecretProtector for FakeProtector {
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, SecretError> {
+        Ok(plain.iter().map(|b| b ^ 0x5A).collect())
+    }
+
+    fn unprotect(&self, blob: &[u8]) -> Result<Vec<u8>, SecretError> {
+        Ok(blob.iter().map(|b| b ^ 0x5A).collect())
+    }
+}
+
+/// Almacenamiento de configuración en memoria.
+#[derive(Default)]
+pub struct MemoryStorage {
+    pub content: RefCell<Option<String>>,
+    pub quarantined: Cell<bool>,
+}
+
+impl ConfigStorage for MemoryStorage {
+    fn read(&self) -> Result<Option<String>, IoError> {
+        Ok(self.content.borrow().clone())
+    }
+
+    fn write_atomic(&self, content: &str) -> Result<(), IoError> {
+        *self.content.borrow_mut() = Some(content.to_string());
+        Ok(())
+    }
+
+    fn quarantine_corrupt(&self) -> Result<(), IoError> {
+        self.quarantined.set(true);
+        *self.content.borrow_mut() = None;
+        Ok(())
+    }
+}
+
+const SYSTEM_DATE_AND_TIME: &str = include_str!("../fixtures/onvif/get_system_date_and_time.xml");
+const DEVICE_INFORMATION: &str = include_str!("../fixtures/onvif/get_device_information.xml");
+const CAPABILITIES_MEDIA: &str = include_str!("../fixtures/onvif/get_capabilities_media.xml");
+const PROFILES_H264_H265: &str = include_str!("../fixtures/onvif/get_profiles_h264_h265.xml");
+const PROFILES_H265_ONLY: &str = include_str!("../fixtures/onvif/get_profiles_h265_only.xml");
+const STREAM_URI_MAIN: &str = include_str!("../fixtures/onvif/get_stream_uri_main.xml");
+const STREAM_URI_SUB: &str = include_str!("../fixtures/onvif/get_stream_uri_sub.xml");
+
+/// Cámara ONVIF falsa: responde con los fixtures y exige `UsernameToken` válido salvo en
+/// `GetSystemDateAndTime`. Registra cada solicitud.
+pub struct FakeCamera {
+    pub username: String,
+    pub password: String,
+    pub h265_only: bool,
+    pub requests: RefCell<Vec<String>>,
+}
+
+impl FakeCamera {
+    pub fn new(username: &str, password: &str) -> Self {
+        FakeCamera {
+            username: username.to_string(),
+            password: password.to_string(),
+            h265_only: false,
+            requests: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn authorized(&self, body: &str) -> bool {
+        let field = |open: &str, close: &str| {
+            body.split_once(open)
+                .and_then(|(_, rest)| rest.split_once(close))
+                .map(|(value, _)| value.to_string())
+        };
+        let (Some(user), Some(digest), Some(nonce), Some(created)) = (
+            field("<wsse:Username>", "</wsse:Username>"),
+            field(r#"#PasswordDigest">"#, "</wsse:Password>"),
+            field("<wsse:Nonce", "</wsse:Nonce>")
+                .and_then(|n| n.split_once('>').map(|(_, v)| v.to_string())),
+            field("<wsu:Created>", "</wsu:Created>"),
+        ) else {
+            return false;
+        };
+        user == self.username && digest == password_digest(&nonce, &created, &self.password)
+    }
+}
+
+impl SoapTransport for FakeCamera {
+    fn post(&self, _url: &str, body: &str, _timeout: Duration) -> Result<HttpResponse, NetError> {
+        self.requests.borrow_mut().push(body.to_string());
+        let ok = |xml: &str| {
+            Ok(HttpResponse {
+                status: 200,
+                body: xml.to_string(),
+            })
+        };
+        if body.contains("GetSystemDateAndTime") {
+            return ok(SYSTEM_DATE_AND_TIME);
+        }
+        if !self.authorized(body) {
+            return Ok(HttpResponse {
+                status: 401,
+                body: String::new(),
+            });
+        }
+        if body.contains("GetDeviceInformation") {
+            ok(DEVICE_INFORMATION)
+        } else if body.contains("GetCapabilities") {
+            ok(CAPABILITIES_MEDIA)
+        } else if body.contains("GetProfiles") {
+            ok(if self.h265_only {
+                PROFILES_H265_ONLY
+            } else {
+                PROFILES_H264_H265
+            })
+        } else if body.contains("GetStreamUri") && body.contains(">sub<") {
+            ok(STREAM_URI_SUB)
+        } else if body.contains("GetStreamUri") {
+            ok(STREAM_URI_MAIN)
+        } else {
+            Err(NetError::Unreachable)
+        }
+    }
+}

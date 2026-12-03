@@ -1,0 +1,19 @@
+[package]
+name = "nvr-app"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nvr-kuki"
+path = "src/main.rs"
+
+[dependencies]
+nvr-domain = { path = "../nvr-domain" }
+nvr-infra = { path = "../nvr-infra" }
+eframe.workspace = true
+
+# Pin temporal: wayland-scanner >= 0.31.10 arrastra quick-xml 0.41 (MSRV 1.79). Solo Linux (dev/tests en Docker).
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-scanner = ">=0.31.0, <0.31.9"

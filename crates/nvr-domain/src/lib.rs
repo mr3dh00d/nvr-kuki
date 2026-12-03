@@ -1,0 +1,11 @@
+//! Dominio puro de nvr-kuki.
+
+pub mod camera;
+pub mod discovery;
+pub mod layout;
+pub mod messages;
+pub mod onvif;
+pub mod ports;
+pub mod session;
+pub mod store;
+pub mod xml;

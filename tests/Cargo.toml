@@ -1,0 +1,21 @@
+[package]
+name = "nvr-tests"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dev-dependencies]
+nvr-domain = { path = "../crates/nvr-domain" }
+nvr-infra = { path = "../crates/nvr-infra" }
+
+[[test]]
+name = "acceptance"
+path = "acceptance/main.rs"
+
+[[test]]
+name = "integration"
+path = "integration/main.rs"

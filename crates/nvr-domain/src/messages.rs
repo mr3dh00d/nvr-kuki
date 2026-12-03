@@ -1,0 +1,177 @@
+//! Mensajes de usuario en español, sin jerga, con una acción sugerida (FR-016).
+
+use crate::discovery::DiscoveryOutcome;
+use crate::ports::CameraError;
+use crate::store::StoreError;
+
+/// Mensaje para el resultado de una búsqueda, si necesita uno.
+pub fn discovery_message(outcome: &DiscoveryOutcome) -> Option<String> {
+    match outcome {
+        DiscoveryOutcome::NoCameras => Some(
+            "No se encontró ninguna cámara. Revisa que estén encendidas y conectadas a la \
+             misma red que este equipo, y vuelve a intentar."
+                .to_string(),
+        ),
+        DiscoveryOutcome::NetworkDown => Some(user_message(CameraError::NetworkDown)),
+        DiscoveryOutcome::Found(_) | DiscoveryOutcome::Cancelled => None,
+    }
+}
+
+/// Mensaje para un fallo de los casos de uso del almacén.
+pub fn store_message(error: &StoreError) -> String {
+    let (headline, action) = match error {
+        StoreError::Camera(camera_error) => return user_message(*camera_error),
+        StoreError::LimitReached => (
+            "Ya hay 16 cámaras guardadas.",
+            "Revisa cuáles ya no usas y elimínalas antes de agregar otra.",
+        ),
+        StoreError::InvalidName(_) => (
+            "El nombre no es válido.",
+            "Revisa que tenga entre 1 y 60 caracteres y una sola línea.",
+        ),
+        StoreError::NotFound => (
+            "Esa cámara ya no está guardada.",
+            "Revisa la lista e intenta de nuevo.",
+        ),
+        StoreError::ReadOnly => (
+            "La configuración es de una versión más nueva de la app.",
+            "Verifica que estés usando la última versión.",
+        ),
+        StoreError::Storage => (
+            "No se pudo guardar la configuración.",
+            "Verifica que el disco tenga espacio e intenta de nuevo.",
+        ),
+    };
+    format!("{headline} {action}")
+}
+
+/// Mensaje visible para el usuario.
+pub fn user_message(error: CameraError) -> String {
+    let (headline, action) = match error {
+        CameraError::CredentialsRejected => (
+            "Usuario o contraseña incorrectos.",
+            "Revisa los datos e intenta de nuevo.",
+        ),
+        CameraError::Unreachable => (
+            "No se pudo conectar con la cámara.",
+            "Verifica que esté encendida y conectada a la misma red.",
+        ),
+        CameraError::ProtocolError => (
+            "La cámara respondió algo inesperado.",
+            "Prueba de nuevo; si sigue igual, reinicia la cámara.",
+        ),
+        CameraError::NoCompatibleStream => (
+            "La cámara no ofrece video en formato compatible.",
+            "Revisa en la configuración de la cámara que el video esté en H.264.",
+        ),
+        CameraError::NetworkDown => (
+            "La red no está disponible.",
+            "Verifica que el equipo esté conectado a la red local e intenta de nuevo.",
+        ),
+    };
+    format!("{headline} {action}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::NameError;
+
+    const EXPECTED: [(CameraError, &str); 5] = [
+        (
+            CameraError::CredentialsRejected,
+            "Usuario o contraseña incorrectos.",
+        ),
+        (
+            CameraError::Unreachable,
+            "No se pudo conectar con la cámara.",
+        ),
+        (
+            CameraError::ProtocolError,
+            "La cámara respondió algo inesperado.",
+        ),
+        (
+            CameraError::NoCompatibleStream,
+            "La cámara no ofrece video en formato compatible.",
+        ),
+        (CameraError::NetworkDown, "La red no está disponible."),
+    ];
+
+    const ACTION_VERBS: [&str; 4] = ["Revisa", "Verifica", "Prueba", "Intenta"];
+    const JARGON: [&str; 7] = ["SOAP", "XML", "HTTP", "RTSP", "ONVIF", "401", "timeout"];
+
+    #[test]
+    fn every_error_has_a_spanish_message_with_a_suggested_action() {
+        for (error, headline) in EXPECTED {
+            let text = user_message(error);
+            assert!(text.starts_with(headline), "{error:?}: {text}");
+            let action = &text[headline.len()..];
+            assert!(
+                ACTION_VERBS.iter().any(|verb| action.contains(verb)),
+                "{error:?} sin accion sugerida: {text}"
+            );
+            assert!(
+                JARGON.iter().all(|word| !text.contains(word)),
+                "{error:?} con jerga: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn discovery_outcomes_have_messages_only_when_the_user_needs_one() {
+        let no_cameras = discovery_message(&DiscoveryOutcome::NoCameras).unwrap();
+        assert!(no_cameras.contains("encendidas"), "{no_cameras}");
+        assert!(no_cameras.contains("red"), "{no_cameras}");
+        assert_eq!(
+            discovery_message(&DiscoveryOutcome::NetworkDown),
+            Some(user_message(CameraError::NetworkDown))
+        );
+        assert_eq!(discovery_message(&DiscoveryOutcome::Cancelled), None);
+        assert_eq!(
+            discovery_message(&DiscoveryOutcome::Found(Vec::new())),
+            None
+        );
+    }
+
+    #[test]
+    fn store_errors_have_spanish_messages_with_a_suggested_action() {
+        assert_eq!(
+            store_message(&StoreError::Camera(CameraError::CredentialsRejected)),
+            user_message(CameraError::CredentialsRejected)
+        );
+        let cases = [
+            (StoreError::LimitReached, "Ya hay 16 cámaras guardadas."),
+            (
+                StoreError::InvalidName(NameError::Empty),
+                "El nombre no es válido.",
+            ),
+            (
+                StoreError::InvalidName(NameError::TooLong),
+                "El nombre no es válido.",
+            ),
+            (
+                StoreError::InvalidName(NameError::LineBreak),
+                "El nombre no es válido.",
+            ),
+            (StoreError::NotFound, "Esa cámara ya no está guardada."),
+            (
+                StoreError::ReadOnly,
+                "La configuración es de una versión más nueva de la app.",
+            ),
+            (StoreError::Storage, "No se pudo guardar la configuración."),
+        ];
+        for (error, headline) in cases {
+            let text = store_message(&error);
+            assert!(text.starts_with(headline), "{error:?}: {text}");
+            let action = &text[headline.len()..];
+            assert!(
+                ACTION_VERBS.iter().any(|verb| action.contains(verb)),
+                "{error:?} sin accion sugerida: {text}"
+            );
+            assert!(
+                JARGON.iter().all(|word| !text.contains(word)),
+                "{error:?}: {text}"
+            );
+        }
+    }
+}

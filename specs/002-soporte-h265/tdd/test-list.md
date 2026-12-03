@@ -23,19 +23,19 @@ Tests en `tests/acceptance/us5_h265.rs`.
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Una cámara sin ONVIF cuyo `/onvif1` y `/onvif2` son H.265 se agrega por IP y queda guardada con códec H.265 | US1.1, FR-001 | example | PENDING | |
-| A2 | Una cámara ONVIF con solo perfiles H.265 se agrega (grid = menor, full = mayor) | US1.1, FR-001 | example | PENDING | |
-| A3 | Una sesión sobre un stream H.265 (fixture) pasa a `Live` y entrega cuadros RGBA del tamaño del video | US1.2, FR-002 | example | PENDING | |
-| A4 | Ampliar una cámara H.265 abre su `full_uri` y entrega cuadros | US1.3, FR-002 | example | PENDING | |
-| A5 | Una cámara H.264 y una H.265 en vivo a la vez; el fallo de una no afecta a la otra | US1.4, FR-002 | example | PENDING | |
-| A6 | Una cámara H.265 que pierde señal pasa a `NoSignal` y se reconecta sola con un decodificador nuevo | US1.5, FR-002, SC-006 | example | PENDING | |
-| A7 | Con carga, una cámara H.265 baja de 15 a 10 fps y el aviso de carga aparece, igual que H.264 | US2.2, FR-006 | example | PENDING | |
-| A8 | Cámara con H.264 y H.265 a igual resolución → se guarda H.264 | US3.1, FR-003 | example | PENDING | |
-| A9 | Cámara con H.264 solo reducida y H.265 principal → grid H.264 reducida, full H.265 principal | US3.2, FR-003 | example | PENDING | |
-| A10 | Una cámara MJPEG sigue rechazada con el mensaje en español | EC-1, FR-007 | example | PENDING | |
-| A11 | Un `cameras.json` de v1 (`"codec":"h264"`) se lee y sus cámaras siguen en vivo | EC-5, FR-008 | example | PENDING | |
-| A12 | Datos H.265 dañados no cierran la app: la cámara se recupera o queda `NoSignal` y la otra sigue | EC-2, FR-009 | example | PENDING | |
-| A13 | Una cámara guardada como H.265 cuyo stream ahora es H.264 se ve con el decodificador H.264 | EC-3, FR-002 | example | PENDING | |
+| A1 | Una cámara sin ONVIF cuyo `/onvif1` y `/onvif2` son H.265 se agrega por IP y queda guardada con códec H.265 | US1.1, FR-001 | example | DONE | `us5_h265::a_camera_without_onvif_whose_rtsp_paths_are_h265_is_added_by_ip_and_saved_as_h265` |
+| A2 | Una cámara ONVIF con solo perfiles H.265 se agrega (grid = menor, full = mayor) | US1.1, FR-001 | example | DONE | `us5_h265::an_onvif_camera_with_only_h265_profiles_is_added_with_grid_the_smallest_and_full_the_largest` |
+| A3 | Una sesión sobre un stream H.265 (fixture) pasa a `Live` y entrega cuadros RGBA del tamaño del video | US1.2, FR-002 | example | DONE | `us5_h265::an_h265_session_goes_live_and_delivers_rgba_frames_of_the_video_size` |
+| A4 | Ampliar una cámara H.265 abre su `full_uri` y entrega cuadros | US1.3, FR-002 | example | DONE | `us5_h265::zooming_an_h265_camera_opens_its_full_stream_and_keeps_delivering_frames` |
+| A5 | Una cámara H.264 y una H.265 en vivo a la vez; el fallo de una no afecta a la otra | US1.4, FR-002 | example | DONE | `us5_h265::an_h264_and_an_h265_camera_are_live_together_and_one_failing_does_not_affect_the_other` |
+| A6 | Una cámara H.265 que pierde señal pasa a `NoSignal` y se reconecta sola con un decodificador nuevo | US1.5, FR-002, SC-006 | example | DONE | `us5_h265::an_h265_camera_that_loses_the_signal_goes_no_signal_and_reconnects_with_a_new_decoder` |
+| A7 | Con carga, una cámara H.265 baja de 15 a 10 fps y el aviso de carga aparece, igual que H.264 | US2.2, FR-006 | example | DONE | `us5_h265::under_load_an_h265_camera_drops_from_15_to_10_fps_and_reports_it_like_an_h264_one` |
+| A8 | Cámara con H.264 y H.265 a igual resolución → se guarda H.264 | US3.1, FR-003 | example | DONE | `us5_h265::at_equal_resolution_the_h264_profile_is_saved` |
+| A9 | Cámara con H.264 solo reducida y H.265 principal → grid H.264 reducida, full H.265 principal | US3.2, FR-003 | example | DONE | `us5_h265::a_reduced_h264_stream_and_an_h265_main_give_an_h264_grid_and_an_h265_full` |
+| A10 | Una cámara MJPEG sigue rechazada con el mensaje en español | EC-1, FR-007 | example | DONE | `us5_h265::an_mjpeg_camera_is_still_rejected_with_the_spanish_message` |
+| A11 | Un `cameras.json` de v1 (`"codec":"h264"`) se lee y sus cámaras siguen en vivo | EC-5, FR-008 | example | DONE | `us5_h265::a_v1_file_is_read_and_its_cameras_go_live_with_the_h264_decoder` |
+| A12 | Datos H.265 dañados no cierran la app: la cámara se recupera o queda `NoSignal` y la otra sigue | EC-2, FR-009 | example | DONE | `us5_h265::damaged_h265_data_never_panics_the_camera_recovers_and_the_other_one_keeps_live` |
+| A13 | Una cámara guardada como H.265 cuyo stream ahora es H.264 se ve con el decodificador H.264 | EC-3, FR-002 | example | DONE | `us5_h265::a_camera_saved_as_h265_whose_stream_is_now_h264_is_viewed_with_the_h264_decoder` |
 
 ## Inner loop: unit behaviors
 
@@ -82,36 +82,36 @@ Tests en `tests/acceptance/us5_h265.rs`.
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U12 | `"h265"` ↔ `Codec::H265` en lectura y escritura; `"h264"` igual; otro → `Unsupported` | FR-008, FR-001 | example | PENDING | |
+| U12 | `"h265"` ↔ `Codec::H265` en lectura y escritura; `"h264"` igual; otro → `Unsupported` | FR-008, FR-001 | example | DONE | `store::tests::the_codec_is_written_and_read_back_as_h264_h265_or_the_unsupported_name` |
 
 ### `crates/nvr-domain/src/session.rs`
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U16 | Al abrir, la sesión pide a la fábrica el decodificador del `codec()` del stream | FR-002, EC-3 | example | PENDING | |
-| U17 | Un códec guardado `Unsupported` sigue siendo terminal sin abrir | FR-007 | example | PENDING | |
-| U18 | Una reconexión crea un decodificador nuevo | FR-002 | example | PENDING | |
-| U19 | Si la fábrica no tiene decodificador para el códec, la cámara queda `Unsupported` sin reintentos | FR-007 | example | PENDING | |
+| U16 | Al abrir, la sesión pide a la fábrica el decodificador del `codec()` del stream | FR-002, EC-3 | example | DONE | `session::tests::on_open_the_session_asks_the_factory_for_the_decoder_of_the_stream_codec` |
+| U17 | Un códec guardado `Unsupported` sigue siendo terminal sin abrir | FR-007 | example | DONE | `session::tests::a_saved_h265_camera_starts_connecting_and_opens_its_stream`, `session::tests::a_saved_camera_that_is_not_h264_starts_unsupported_and_never_opens_a_stream` |
+| U18 | Una reconexión crea un decodificador nuevo | FR-002 | example | DONE | `session::tests::a_reconnection_asks_the_factory_for_a_new_decoder` |
+| U19 | Si la fábrica no tiene decodificador para el códec, la cámara queda `Unsupported` sin reintentos | FR-007 | example | DONE | `session::tests::a_factory_without_a_decoder_for_the_codec_leaves_the_session_unsupported_without_retrying` |
 
 ### `crates/nvr-domain/src/onvif.rs`
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U13 | Perfiles solo H.265 se aceptan: grid = menor, full = mayor, códec H.265 | FR-001 | example | PENDING | |
-| U14 | A igual resolución se prefiere H.264, en grid y en full (ambos lados del empate) | FR-003 | example | PENDING | |
-| U15 | Sin perfiles H.264 ni H.265 → `NoCompatibleStream` | FR-007 | example | PENDING | |
+| U13 | Perfiles solo H.265 se aceptan: grid = menor, full = mayor, códec H.265 | FR-001 | example | DONE | `onvif::tests::with_only_h265_profiles_grid_is_the_smallest_and_full_the_largest_and_both_are_h265`, `onvif::tests::h264_and_h265_profiles_compete_by_resolution_alone`, `onvif::tests::encoding_names_are_case_insensitive_and_hevc_means_h265` |
+| U14 | A igual resolución se prefiere H.264, en grid y en full (ambos lados del empate) | FR-003 | example | DONE | `onvif::tests::at_equal_resolution_h264_is_preferred_for_grid_and_for_full_whatever_the_order` |
+| U15 | Sin perfiles H.264 ni H.265 → `NoCompatibleStream` | FR-007 | example | DONE | `onvif::tests::without_h264_or_h265_profiles_there_is_no_compatible_stream` |
 
 ### `crates/nvr-domain/src/probe.rs`
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U20 | El plan B guarda el `codec()` del stream principal abierto (H.265 para la Yoosee) | FR-001 | example | PENDING | |
+| U20 | El plan B guarda el `codec()` del stream principal abierto (H.265 para la Yoosee) | FR-001 | example | DONE | `probe::tests::the_saved_codec_is_the_one_the_main_stream_announces` |
 
 ### `crates/nvr-app`
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U28 | La fábrica de la app da un decodificador para H.264 y H.265 y error para `Unsupported` | FR-001, FR-007 | example | PENDING | |
+| U28 | La fábrica de la app da un decodificador para H.264 y H.265 y error para `Unsupported` | FR-001, FR-007 | example | DONE | `decoders::tests::the_factory_gives_each_codec_its_own_decoder_and_refuses_unsupported_ones` |
 
 ## Invariants and edge cases still to place
 

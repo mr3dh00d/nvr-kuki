@@ -161,10 +161,10 @@ impl CameraRecord {
             streams: StreamSelection {
                 grid_uri: RtspUri::parse(&self.grid_uri).ok()?,
                 full_uri: RtspUri::parse(&self.full_uri).ok()?,
-                codec: if self.codec == "h264" {
-                    Codec::H264
-                } else {
-                    Codec::Unsupported(self.codec)
+                codec: match self.codec.as_str() {
+                    "h264" => Codec::H264,
+                    "h265" => Codec::H265,
+                    _ => Codec::Unsupported(self.codec),
                 },
             },
             auth_failed: password.is_none(),
@@ -526,6 +526,27 @@ mod tests {
         let want: Vec<_> = cameras.iter().map(summary).collect();
         assert_eq!(got, want);
         assert_eq!(loaded.warnings, Vec::new());
+    }
+
+    #[test]
+    fn the_codec_is_written_and_read_back_as_h264_h265_or_the_unsupported_name() {
+        for (codec, text) in [
+            (Codec::H264, "h264"),
+            (Codec::H265, "h265"),
+            (Codec::Unsupported("mjpeg".to_string()), "mjpeg"),
+        ] {
+            let mut camera = saved("urn:uuid:1", "Entrada", PASSWORD);
+            camera.streams.codec = codec.clone();
+            let store = store_of(vec![camera]);
+            assert_eq!(json_of(&store)["cameras"][0]["codec"], text);
+
+            let loaded = load_store(
+                &storage_with(&store.to_json(&XorProtector).unwrap()),
+                &XorProtector,
+            );
+
+            assert_eq!(loaded.store.cameras()[0].streams.codec, codec);
+        }
     }
 
     /// Archivo con un campo desconocido en la cámara (de una versión futura de la app).

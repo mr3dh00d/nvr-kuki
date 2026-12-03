@@ -365,7 +365,7 @@ fn a_valid_rename_is_persisted_in_the_file() {
 #[test]
 fn a_device_without_h264_profiles_is_rejected_as_incompatible() {
     let mut camera = FakeCamera::new(USER, PASSWORD);
-    camera.h265_only = true;
+    camera.profiles = crate::doubles::PROFILES_JPEG_ONLY;
     let mut world = World::with_camera(camera);
     let mut store = Store::default();
 

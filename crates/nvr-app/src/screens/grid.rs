@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use nvr_domain::camera::SavedCamera;
 use nvr_domain::layout::grid_for;
-use nvr_domain::ports::{Clock, FrameDecoder, Rng, VideoSource};
+use nvr_domain::ports::{Clock, DecoderFactory, Rng, VideoSource};
 use nvr_domain::session::{CameraSession, CameraStatus, SessionEnv};
 
 use crate::frames::FrameMailbox;
@@ -36,7 +36,7 @@ pub fn status_text(status: CameraStatus) -> Option<&'static str> {
 /// Puertos reales de una sesión; cada hilo crea los suyos con la fábrica.
 pub struct SessionPorts {
     pub source: Box<dyn VideoSource>,
-    pub decoder: Box<dyn FrameDecoder>,
+    pub decoders: Box<dyn DecoderFactory>,
     pub clock: Box<dyn Clock>,
     pub rng: Box<dyn Rng>,
 }
@@ -138,7 +138,7 @@ impl Tile {
             session.run(
                 &mut SessionEnv {
                     source: ports.source.as_ref(),
-                    decoder: ports.decoder.as_mut(),
+                    decoders: ports.decoders.as_ref(),
                     clock: ports.clock.as_ref(),
                     rng: ports.rng.as_mut(),
                     sink: &mut |frame| {

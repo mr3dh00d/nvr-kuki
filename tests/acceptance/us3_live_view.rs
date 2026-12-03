@@ -7,12 +7,13 @@ use nvr_domain::camera::{
     CameraName, Codec, Credentials, DeviceId, RtspUri, SavedCamera, StreamSelection,
 };
 use nvr_domain::layout::grid_for;
-use nvr_domain::ports::{Clock, Frame, FrameDecoder, StreamError};
+use nvr_domain::ports::{Clock, DecoderFactory, Frame, StreamError};
 use nvr_domain::session::{CameraSession, CameraStatus, SessionEnv};
 use nvr_domain::store::{initial_screen, load_store, InitialScreen};
 
 use crate::doubles::{
-    FakeClock, FakeDecoder, FakeFeed, FakeProtector, FakeRng, FeedMode, MemoryStorage, SlowDecoder,
+    FakeClock, FakeDecoders, FakeFeed, FakeProtector, FakeRng, FeedMode, MemoryStorage,
+    SlowDecoders,
 };
 
 /// Tope de pasos de una espera, para que una sesión trabada falle en vez de colgar la prueba.
@@ -38,7 +39,7 @@ fn saved_camera(n: u8) -> SavedCamera {
 struct LiveCamera {
     feed: FakeFeed,
     session: CameraSession,
-    decoder: Box<dyn FrameDecoder>,
+    decoders: Box<dyn DecoderFactory>,
     rng: FakeRng,
     frames: Vec<Frame>,
 }
@@ -56,7 +57,7 @@ impl LiveWorld {
             .map(|n| LiveCamera {
                 feed: FakeFeed::new(&clock),
                 session: CameraSession::new(&saved_camera(n)),
-                decoder: Box::new(FakeDecoder),
+                decoders: Box::new(FakeDecoders),
                 rng: FakeRng(u64::from(n)),
                 frames: Vec::new(),
             })
@@ -81,7 +82,7 @@ impl LiveWorld {
                 let frames = &mut camera.frames;
                 camera.session.step(&mut SessionEnv {
                     source: &camera.feed,
-                    decoder: camera.decoder.as_mut(),
+                    decoders: camera.decoders.as_ref(),
                     clock: &*self.clock,
                     rng: &mut camera.rng,
                     sink: &mut |frame| frames.push(frame),
@@ -257,7 +258,8 @@ fn rejected_credentials_leave_the_camera_auth_failed_and_are_never_retried() {
 fn decoding_over_the_budget_lowers_the_fps_of_that_session_only_and_reports_it() {
     let mut world = LiveWorld::with_cameras(2);
     // 100 ms por cuadro: por encima de los 66 ms de presupuesto a 15 fps.
-    world.cameras[0].decoder = Box::new(SlowDecoder::new(&world.clock, Duration::from_millis(100)));
+    world.cameras[0].decoders =
+        Box::new(SlowDecoders::new(&world.clock, Duration::from_millis(100)));
     assert_eq!(world.cameras[0].session.target_fps(), 15);
     assert!(!world.cameras[0].session.load_reduced());
 

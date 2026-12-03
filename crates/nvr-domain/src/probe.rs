@@ -1,6 +1,6 @@
 //! Plan B sin ONVIF: rutas RTSP conocidas (contracts/onvif-usage.md §1c, FR-021).
 
-use crate::camera::{Codec, Credentials, RtspUri, StreamSelection};
+use crate::camera::{Credentials, RtspUri, StreamSelection};
 use crate::discovery::url_host;
 use crate::ports::{CameraError, StreamError, VideoSource};
 
@@ -34,8 +34,8 @@ pub fn probe_rtsp_paths(
     let host = url_host(service_url).ok_or(CameraError::Unreachable)?;
     for (row, (main, reduced)) in KNOWN_PATHS.iter().enumerate() {
         let full_uri = rtsp_uri(host, main);
-        match video.open(&full_uri, creds) {
-            Ok(_) => {}
+        let codec = match video.open(&full_uri, creds) {
+            Ok(stream) => stream.codec(),
             Err(StreamError::CredentialsRejected) => return Err(CameraError::CredentialsRejected),
             Err(StreamError::UnsupportedCodec) => return Err(CameraError::NoCompatibleStream),
             Err(StreamError::Unreachable | StreamError::Timeout | StreamError::OutsideLan)
@@ -44,7 +44,7 @@ pub fn probe_rtsp_paths(
                 return Err(CameraError::Unreachable)
             }
             Err(_) => continue,
-        }
+        };
         let reduced_uri = rtsp_uri(host, reduced);
         let grid_uri = match video.open(&reduced_uri, creds) {
             Ok(_) => reduced_uri,
@@ -53,7 +53,7 @@ pub fn probe_rtsp_paths(
         return Ok(StreamSelection {
             grid_uri,
             full_uri,
-            codec: Codec::H264,
+            codec,
         });
     }
     Err(CameraError::NoCompatibleStream)
@@ -70,11 +70,11 @@ mod tests {
 
     const HOST_URL: &str = "http://192.168.1.50:8080/onvif/device_service";
 
-    struct DummyStream;
+    struct DummyStream(Codec);
 
     impl VideoStream for DummyStream {
         fn codec(&self) -> Codec {
-            Codec::H264
+            self.0.clone()
         }
 
         fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
@@ -87,6 +87,8 @@ mod tests {
         outcomes: HashMap<&'static str, StreamError>,
         playable: Vec<&'static str>,
         opened: RefCell<Vec<String>>,
+        /// Códec que anuncian las rutas que abren.
+        codec: Codec,
     }
 
     impl PathCamera {
@@ -95,7 +97,13 @@ mod tests {
                 outcomes: HashMap::new(),
                 playable: paths.to_vec(),
                 opened: RefCell::new(Vec::new()),
+                codec: Codec::H264,
             }
+        }
+
+        fn speaking(mut self, codec: Codec) -> Self {
+            self.codec = codec;
+            self
         }
 
         fn failing(mut self, path: &'static str, error: StreamError) -> Self {
@@ -121,7 +129,7 @@ mod tests {
                 return Err(error.clone());
             }
             if self.playable.contains(&path) {
-                Ok(Box::new(DummyStream))
+                Ok(Box::new(DummyStream(self.codec.clone())))
             } else {
                 Err(StreamError::NotFound)
             }
@@ -160,6 +168,17 @@ mod tests {
                 "rtsp://192.168.1.50:554/onvif2"
             ]
         );
+    }
+
+    #[test]
+    fn the_saved_codec_is_the_one_the_main_stream_announces() {
+        for codec in [Codec::H265, Codec::H264] {
+            let camera = PathCamera::with_video_on(&["/onvif1", "/onvif2"]).speaking(codec.clone());
+
+            let selection = probe_rtsp_paths(&camera, HOST_URL, &creds()).unwrap();
+
+            assert_eq!(selection.codec, codec);
+        }
     }
 
     #[test]

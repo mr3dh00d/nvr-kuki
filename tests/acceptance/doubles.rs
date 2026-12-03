@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use nvr_domain::camera::{Codec, Credentials, RtspUri};
 use nvr_domain::onvif::password_digest;
 use nvr_domain::ports::{
-    AccessUnit, Clock, ConfigStorage, DecodeError, DiscoveryTransport, Frame, FrameDecoder,
-    HttpResponse, IoError, NetError, RawReply, Rng, SecretError, SecretProtector, SoapTransport,
-    StreamError, VideoSource, VideoStream,
+    AccessUnit, Clock, ConfigStorage, DecodeError, DecoderFactory, DiscoveryTransport, Frame,
+    FrameDecoder, HttpResponse, IoError, NetError, RawReply, Rng, SecretError, SecretProtector,
+    SoapTransport, StreamError, VideoSource, VideoStream,
 };
 
 /// Red de descubrimiento con respuestas predefinidas por interfaz.
@@ -175,6 +175,8 @@ pub struct FakeRtsp {
     pub port_open: bool,
     /// Rutas con video H.264.
     pub h264_paths: Vec<String>,
+    /// Rutas con video H.265.
+    pub h265_paths: Vec<String>,
     /// Rutas con video en otro códec.
     pub other_codec_paths: Vec<String>,
     /// URI de cada apertura, en orden.
@@ -193,17 +195,18 @@ impl FakeRtsp {
             password: password.to_string(),
             port_open: true,
             h264_paths: paths.iter().map(|p| p.to_string()).collect(),
+            h265_paths: Vec::new(),
             other_codec_paths: Vec::new(),
             opens: RefCell::new(Vec::new()),
         }
     }
 }
 
-struct ClosedStream;
+struct ClosedStream(Codec);
 
 impl VideoStream for ClosedStream {
     fn codec(&self) -> Codec {
-        Codec::H264
+        self.0.clone()
     }
 
     fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
@@ -230,7 +233,10 @@ impl VideoSource for FakeRtsp {
             return Err(StreamError::UnsupportedCodec);
         }
         if self.h264_paths.iter().any(|p| p == path) {
-            return Ok(Box::new(ClosedStream));
+            return Ok(Box::new(ClosedStream(Codec::H264)));
+        }
+        if self.h265_paths.iter().any(|p| p == path) {
+            return Ok(Box::new(ClosedStream(Codec::H265)));
         }
         Err(StreamError::NotFound)
     }
@@ -277,6 +283,36 @@ impl FrameDecoder for SlowDecoder {
     fn decode_skipping(&mut self, unit: &AccessUnit) -> Result<(), DecodeError> {
         self.clock.sleep(self.cost);
         FakeDecoder.decode_skipping(unit)
+    }
+}
+
+/// Fábrica que entrega siempre el decodificador falso, sea cual sea el códec.
+pub struct FakeDecoders;
+
+impl DecoderFactory for FakeDecoders {
+    fn decoder_for(&self, _codec: &Codec) -> Result<Box<dyn FrameDecoder>, DecodeError> {
+        Ok(Box::new(FakeDecoder))
+    }
+}
+
+/// Fábrica que entrega siempre el decodificador lento.
+pub struct SlowDecoders {
+    clock: Rc<FakeClock>,
+    cost: Duration,
+}
+
+impl SlowDecoders {
+    pub fn new(clock: &Rc<FakeClock>, cost: Duration) -> Self {
+        SlowDecoders {
+            clock: Rc::clone(clock),
+            cost,
+        }
+    }
+}
+
+impl DecoderFactory for SlowDecoders {
+    fn decoder_for(&self, _codec: &Codec) -> Result<Box<dyn FrameDecoder>, DecodeError> {
+        Ok(Box::new(SlowDecoder::new(&self.clock, self.cost)))
     }
 }
 
@@ -369,7 +405,14 @@ const SYSTEM_DATE_AND_TIME: &str = include_str!("../fixtures/onvif/get_system_da
 const DEVICE_INFORMATION: &str = include_str!("../fixtures/onvif/get_device_information.xml");
 const CAPABILITIES_MEDIA: &str = include_str!("../fixtures/onvif/get_capabilities_media.xml");
 const PROFILES_H264_H265: &str = include_str!("../fixtures/onvif/get_profiles_h264_h265.xml");
-const PROFILES_H265_ONLY: &str = include_str!("../fixtures/onvif/get_profiles_h265_only.xml");
+pub const PROFILES_H265_ONLY: &str = include_str!("../fixtures/onvif/get_profiles_h265_only.xml");
+pub const PROFILES_H265_MAIN_SUB: &str =
+    include_str!("../fixtures/onvif/get_profiles_h265_main_sub.xml");
+pub const PROFILES_JPEG_ONLY: &str = include_str!("../fixtures/onvif/get_profiles_jpeg_only.xml");
+pub const PROFILES_EQUAL_RESOLUTION: &str =
+    include_str!("../fixtures/onvif/get_profiles_equal_resolution.xml");
+pub const PROFILES_H264_SUB_H265_MAIN: &str =
+    include_str!("../fixtures/onvif/get_profiles_h264_sub_h265_main.xml");
 const STREAM_URI_MAIN: &str = include_str!("../fixtures/onvif/get_stream_uri_main.xml");
 const STREAM_URI_SUB: &str = include_str!("../fixtures/onvif/get_stream_uri_sub.xml");
 
@@ -378,7 +421,8 @@ const STREAM_URI_SUB: &str = include_str!("../fixtures/onvif/get_stream_uri_sub.
 pub struct FakeCamera {
     pub username: String,
     pub password: String,
-    pub h265_only: bool,
+    /// `GetProfilesResponse` que sirve la cámara; por omisión H.264 + H.265 de los fixtures.
+    pub profiles: &'static str,
     pub requests: RefCell<Vec<String>>,
     /// URL de destino de cada solicitud, en el mismo orden que `requests`.
     pub urls: RefCell<Vec<String>>,
@@ -396,7 +440,7 @@ impl FakeCamera {
         FakeCamera {
             username: username.to_string(),
             password: password.to_string(),
-            h265_only: false,
+            profiles: PROFILES_H264_H265,
             requests: RefCell::new(Vec::new()),
             urls: RefCell::new(Vec::new()),
             http_digest: false,
@@ -530,11 +574,7 @@ impl SoapTransport for FakeCamera {
         } else if body.contains("GetCapabilities") {
             ok(CAPABILITIES_MEDIA)
         } else if body.contains("GetProfiles") {
-            ok(if self.h265_only {
-                PROFILES_H265_ONLY
-            } else {
-                PROFILES_H264_H265
-            })
+            ok(self.profiles)
         } else if body.contains("GetStreamUri") && body.contains(">sub<") {
             ok(STREAM_URI_SUB)
         } else if body.contains("GetStreamUri") {

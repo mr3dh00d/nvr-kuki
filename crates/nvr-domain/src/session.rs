@@ -5,7 +5,9 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::camera::{Codec, Credentials, RtspUri, SavedCamera};
-use crate::ports::{Clock, Frame, FrameDecoder, Rng, StreamError, VideoSource, VideoStream};
+use crate::ports::{
+    Clock, DecoderFactory, Frame, FrameDecoder, Rng, StreamError, VideoSource, VideoStream,
+};
 
 /// Plazo de cada lectura del stream y de cada tramo de espera: la sesión vuelve a quien la maneja
 /// con esta frecuencia para poder cancelarla.
@@ -39,10 +41,16 @@ pub enum CameraStatus {
 /// Puertos que necesita cada paso de la sesión.
 pub struct SessionEnv<'a> {
     pub source: &'a dyn VideoSource,
-    pub decoder: &'a mut dyn FrameDecoder,
+    pub decoders: &'a dyn DecoderFactory,
     pub clock: &'a dyn Clock,
     pub rng: &'a mut dyn Rng,
     pub sink: &'a mut dyn FnMut(Frame),
+}
+
+/// Stream abierto y el decodificador creado para su códec: viven y mueren juntos.
+struct Link {
+    stream: Box<dyn VideoStream>,
+    decoder: Box<dyn FrameDecoder>,
 }
 
 /// Sesión de una cámara guardada.
@@ -53,7 +61,7 @@ pub struct CameraSession {
     /// Ampliada: se abre el stream completo en vez del de la cuadrícula.
     zoomed: bool,
     credentials: Credentials,
-    stream: Option<Box<dyn VideoStream>>,
+    link: Option<Link>,
     /// Última vez que el stream entregó datos (o se abrió).
     last_data: Instant,
     /// Cuándo se vuelve a intentar tras perder la señal.
@@ -72,7 +80,7 @@ impl CameraSession {
     pub fn new(camera: &SavedCamera) -> Self {
         let status = if camera.auth_failed {
             CameraStatus::AuthFailed
-        } else if camera.streams.codec != Codec::H264 {
+        } else if matches!(camera.streams.codec, Codec::Unsupported(_)) {
             CameraStatus::Unsupported
         } else {
             CameraStatus::Connecting
@@ -83,7 +91,7 @@ impl CameraSession {
             full_uri: camera.streams.full_uri.clone(),
             zoomed: false,
             credentials: camera.credentials.clone(),
-            stream: None,
+            link: None,
             last_data: Instant::now(),
             retry_at: Instant::now(),
             failures: 0,
@@ -122,7 +130,7 @@ impl CameraSession {
         }
         self.zoomed = zoomed;
         if matches!(self.status, CameraStatus::Connecting | CameraStatus::Live) {
-            self.stream = None;
+            self.link = None;
             self.status = CameraStatus::Connecting;
         }
     }
@@ -151,9 +159,9 @@ impl CameraSession {
         match self.status {
             CameraStatus::Unsupported | CameraStatus::AuthFailed => {}
             CameraStatus::NoSignal => self.wait_to_retry(env.clock),
-            CameraStatus::Connecting | CameraStatus::Live => match self.stream.take() {
+            CameraStatus::Connecting | CameraStatus::Live => match self.link.take() {
                 None => self.open_stream(env),
-                Some(stream) => self.read_stream(stream, env),
+                Some(link) => self.read_stream(link, env),
             },
         }
     }
@@ -170,24 +178,27 @@ impl CameraSession {
 
     fn open_stream(&mut self, env: &mut SessionEnv) {
         match env.source.open(self.uri(), &self.credentials) {
-            Ok(stream) => {
-                self.stream = Some(stream);
-                self.last_data = env.clock.now();
-            }
+            Ok(stream) => match env.decoders.decoder_for(&stream.codec()) {
+                Ok(decoder) => {
+                    self.link = Some(Link { stream, decoder });
+                    self.last_data = env.clock.now();
+                }
+                Err(_) => self.status = CameraStatus::Unsupported,
+            },
             Err(error) => self.fail(error, env),
         }
     }
 
-    fn read_stream(&mut self, mut stream: Box<dyn VideoStream>, env: &mut SessionEnv) {
-        match stream.next_access_unit(READ_TIMEOUT) {
+    fn read_stream(&mut self, mut link: Link, env: &mut SessionEnv) {
+        match link.stream.next_access_unit(READ_TIMEOUT) {
             Ok(unit) => {
                 let arrived = env.clock.now();
                 self.last_data = arrived;
                 let deliver = self.is_due(arrived);
                 let decoded = if deliver {
-                    env.decoder.decode(&unit)
+                    link.decoder.decode(&unit)
                 } else {
-                    env.decoder.decode_skipping(&unit).map(|()| None)
+                    link.decoder.decode_skipping(&unit).map(|()| None)
                 };
                 self.record_decode_time(env.clock.now() - arrived);
                 if let Ok(Some(frame)) = decoded {
@@ -196,10 +207,10 @@ impl CameraSession {
                     self.status = CameraStatus::Live;
                     self.failures = 0;
                 }
-                self.stream = Some(stream);
+                self.link = Some(link);
             }
             Err(StreamError::Timeout) if env.clock.now() - self.last_data < NO_DATA_TIMEOUT => {
-                self.stream = Some(stream);
+                self.link = Some(link);
             }
             Err(error) => self.fail(error, env),
         }
@@ -327,9 +338,11 @@ mod tests {
     struct ScriptSource {
         attempts: RefCell<VecDeque<Attempt>>,
         opened: RefCell<Vec<String>>,
+        /// Códec que anuncian los streams que abre.
+        codec: RefCell<Codec>,
     }
 
-    struct ScriptStream(VecDeque<Result<AccessUnit, StreamError>>);
+    struct ScriptStream(VecDeque<Result<AccessUnit, StreamError>>, Codec);
 
     impl VideoSource for ScriptSource {
         fn open(
@@ -339,7 +352,10 @@ mod tests {
         ) -> Result<Box<dyn VideoStream>, StreamError> {
             self.opened.borrow_mut().push(uri.as_str().to_string());
             match self.attempts.borrow_mut().pop_front() {
-                Some(Ok(units)) => Ok(Box::new(ScriptStream(units.into()))),
+                Some(Ok(units)) => Ok(Box::new(ScriptStream(
+                    units.into(),
+                    self.codec.borrow().clone(),
+                ))),
                 Some(Err(error)) => Err(error),
                 None => Err(StreamError::Unreachable),
             }
@@ -348,7 +364,7 @@ mod tests {
 
     impl VideoStream for ScriptStream {
         fn codec(&self) -> Codec {
-            Codec::H264
+            self.1.clone()
         }
 
         fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
@@ -392,11 +408,43 @@ mod tests {
         }
     }
 
+    /// El decodificador del guion, compartido entre la fábrica y la prueba.
+    struct SharedDecoder(Rc<RefCell<ScriptDecoder>>);
+
+    impl FrameDecoder for SharedDecoder {
+        fn decode(&mut self, unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
+            self.0.borrow_mut().decode(unit)
+        }
+
+        fn decode_skipping(&mut self, unit: &AccessUnit) -> Result<(), DecodeError> {
+            self.0.borrow_mut().decode_skipping(unit)
+        }
+    }
+
+    /// Fábrica que entrega siempre el decodificador del guion y recuerda qué códecs se pidieron.
+    struct ScriptFactory {
+        decoder: Rc<RefCell<ScriptDecoder>>,
+        asked: RefCell<Vec<Codec>>,
+        /// Si está activa, la fábrica no tiene decodificador para nada.
+        unavailable: Cell<bool>,
+    }
+
+    impl DecoderFactory for ScriptFactory {
+        fn decoder_for(&self, codec: &Codec) -> Result<Box<dyn FrameDecoder>, DecodeError> {
+            self.asked.borrow_mut().push(codec.clone());
+            if self.unavailable.get() {
+                return Err(DecodeError);
+            }
+            Ok(Box::new(SharedDecoder(Rc::clone(&self.decoder))))
+        }
+    }
+
     /// Una sesión con todos sus dobles.
     struct Rig {
         session: CameraSession,
         source: ScriptSource,
-        decoder: ScriptDecoder,
+        decoder: Rc<RefCell<ScriptDecoder>>,
+        factory: ScriptFactory,
         clock: Rc<TestClock>,
         rng: FixedRng,
         frames: Vec<Frame>,
@@ -404,13 +452,24 @@ mod tests {
 
     impl Rig {
         fn new(attempts: Vec<Attempt>) -> Self {
+            let decoder = Rc::new(RefCell::new(ScriptDecoder(
+                VecDeque::new(),
+                None,
+                Skipped::default(),
+            )));
             Rig {
                 session: CameraSession::new(&camera()),
                 source: ScriptSource {
                     attempts: RefCell::new(attempts.into()),
                     opened: RefCell::new(Vec::new()),
+                    codec: RefCell::new(Codec::H264),
                 },
-                decoder: ScriptDecoder(VecDeque::new(), None, Skipped::default()),
+                factory: ScriptFactory {
+                    decoder: Rc::clone(&decoder),
+                    asked: RefCell::new(Vec::new()),
+                    unavailable: Cell::new(false),
+                },
+                decoder,
                 clock: Rc::new(TestClock {
                     start: Instant::now(),
                     elapsed: Cell::new(Duration::ZERO),
@@ -422,7 +481,7 @@ mod tests {
 
         /// Cada decodificación consume `cost` del reloj simulado.
         fn decode_costs(&mut self, cost: Duration) {
-            self.decoder.1 = Some((Rc::clone(&self.clock), cost));
+            self.decoder.borrow_mut().1 = Some((Rc::clone(&self.clock), cost));
         }
 
         /// Desde `Connecting`: un intento que falla y cuánto dura la espera hasta el siguiente.
@@ -442,7 +501,7 @@ mod tests {
             self.session.run(
                 &mut SessionEnv {
                     source: &self.source,
-                    decoder: &mut self.decoder,
+                    decoders: &self.factory,
                     clock: &*self.clock,
                     rng: &mut self.rng,
                     sink: &mut |f| frames.push(f),
@@ -455,7 +514,7 @@ mod tests {
             let frames = &mut self.frames;
             self.session.step(&mut SessionEnv {
                 source: &self.source,
-                decoder: &mut self.decoder,
+                decoders: &self.factory,
                 clock: &*self.clock,
                 rng: &mut self.rng,
                 sink: &mut |f| frames.push(f),
@@ -467,7 +526,7 @@ mod tests {
     #[test]
     fn connecting_becomes_live_with_the_first_decoded_frame() {
         let mut rig = Rig::new(vec![Ok(vec![Ok(unit()), Ok(unit())])]);
-        rig.decoder.0.push_back(Ok(None));
+        rig.decoder.borrow_mut().0.push_back(Ok(None));
 
         assert_eq!(rig.session.status(), CameraStatus::Connecting);
         assert_eq!(rig.step(), CameraStatus::Connecting, "abrir el stream");
@@ -478,7 +537,7 @@ mod tests {
     #[test]
     fn every_decoded_frame_is_delivered_to_the_sink() {
         let mut rig = Rig::new(vec![Ok(vec![Ok(unit()), Ok(unit()), Ok(unit())])]);
-        rig.decoder.0.push_back(Ok(None));
+        rig.decoder.borrow_mut().0.push_back(Ok(None));
 
         for _ in 0..5 {
             rig.step();
@@ -677,6 +736,66 @@ mod tests {
     }
 
     #[test]
+    fn on_open_the_session_asks_the_factory_for_the_decoder_of_the_stream_codec() {
+        for codec in [Codec::H265, Codec::H264] {
+            let mut rig = Rig::new(vec![Ok(vec![Ok(unit())])]);
+            *rig.source.codec.borrow_mut() = codec.clone();
+
+            rig.step();
+            assert_eq!(rig.step(), CameraStatus::Live);
+
+            assert_eq!(*rig.factory.asked.borrow(), [codec]);
+        }
+    }
+
+    #[test]
+    fn a_saved_h265_camera_starts_connecting_and_opens_its_stream() {
+        let mut saved = camera();
+        saved.streams.codec = Codec::H265;
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit())])]);
+        rig.session = CameraSession::new(&saved);
+
+        assert_eq!(rig.session.status(), CameraStatus::Connecting);
+        rig.step();
+        assert_eq!(rig.source.opened.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_reconnection_asks_the_factory_for_a_new_decoder() {
+        let mut rig = Rig::new(vec![
+            Ok(vec![Ok(unit()), Err(StreamError::Closed)]),
+            Ok(vec![Ok(unit())]),
+        ]);
+        rig.step();
+        rig.step();
+        assert_eq!(rig.step(), CameraStatus::NoSignal);
+        assert_eq!(rig.factory.asked.borrow().len(), 1);
+
+        for _ in 0..100 {
+            if rig.step() == CameraStatus::Live {
+                break;
+            }
+        }
+
+        assert_eq!(rig.factory.asked.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_factory_without_a_decoder_for_the_codec_leaves_the_session_unsupported_without_retrying() {
+        let mut rig = Rig::new(vec![Ok(vec![Ok(unit())]), Ok(vec![Ok(unit())])]);
+        rig.factory.unavailable.set(true);
+
+        assert_eq!(rig.step(), CameraStatus::Unsupported);
+        rig.clock.sleep(Duration::from_secs(120));
+        for _ in 0..5 {
+            assert_eq!(rig.step(), CameraStatus::Unsupported);
+        }
+
+        assert_eq!(rig.source.opened.borrow().len(), 1);
+        assert_eq!(rig.factory.asked.borrow().len(), 1);
+    }
+
+    #[test]
     fn a_saved_camera_with_an_undecryptable_password_starts_auth_failed_and_never_opens() {
         let mut saved = camera();
         saved.auth_failed = true;
@@ -792,7 +911,7 @@ mod tests {
         }
         assert_eq!(rig.session.target_fps(), 10);
         rig.decode_costs(Duration::ZERO);
-        rig.decoder.2 = Skipped::default();
+        rig.decoder.borrow_mut().2 = Skipped::default();
         rig.frames.clear();
         rig.clock.sleep(Duration::from_secs(1));
         rig
@@ -811,8 +930,8 @@ mod tests {
             1,
             "a 99 ms del ultimo entregado: descartado"
         );
-        assert_eq!(rig.decoder.2.skipped, 1, "igual se decodifica");
-        assert_eq!(rig.decoder.2.converted, 1, "sin conversion a RGBA");
+        assert_eq!(rig.decoder.borrow().2.skipped, 1, "igual se decodifica");
+        assert_eq!(rig.decoder.borrow().2.converted, 1, "sin conversion a RGBA");
 
         rig.clock.sleep(ms(1));
         rig.step();
@@ -821,7 +940,7 @@ mod tests {
             2,
             "a 100 ms exactos del ultimo entregado: pasa"
         );
-        assert_eq!(rig.decoder.2.skipped, 1);
+        assert_eq!(rig.decoder.borrow().2.skipped, 1);
     }
 
     #[test]
@@ -836,6 +955,6 @@ mod tests {
 
         assert_eq!(rig.session.target_fps(), 15);
         assert_eq!(rig.frames.len(), 10);
-        assert_eq!(rig.decoder.2.skipped, 0);
+        assert_eq!(rig.decoder.borrow().2.skipped, 0);
     }
 }

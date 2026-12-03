@@ -107,7 +107,7 @@ pub fn inspect_camera(
     Ok(StreamSelection {
         grid_uri,
         full_uri,
-        codec: Codec::H264,
+        codec: selection.grid.codec,
     })
 }
 
@@ -241,6 +241,12 @@ pub fn parse_profiles(xml: &str) -> Result<Vec<Profile>, CameraError> {
                         "Encoding" if text.eq_ignore_ascii_case("H264") => {
                             profile.codec = Codec::H264
                         }
+                        "Encoding"
+                            if text.eq_ignore_ascii_case("H265")
+                                || text.eq_ignore_ascii_case("HEVC") =>
+                        {
+                            profile.codec = Codec::H265
+                        }
                         "Encoding" => profile.codec = Codec::Unsupported(text.to_string()),
                         "Width" => profile.width = text.parse().unwrap_or(0),
                         "Height" => profile.height = text.parse().unwrap_or(0),
@@ -262,12 +268,19 @@ pub struct Selection {
     pub full: Profile,
 }
 
-/// Elige el perfil H.264 de menor resolución para la cuadrícula y el de mayor para ampliar.
+/// Elige entre los perfiles H.264/H.265 el de menor resolución para la cuadrícula y el de mayor
+/// para ampliar.
 pub fn select_profiles(profiles: &[Profile]) -> Result<Selection, CameraError> {
     let pixels = |p: &&Profile| u64::from(p.width) * u64::from(p.height);
-    let h264 = || profiles.iter().filter(|p| p.codec == Codec::H264);
-    let grid = h264().min_by_key(pixels);
-    let full = h264().max_by_key(pixels);
+    let candidates = || {
+        profiles
+            .iter()
+            .filter(|p| matches!(p.codec, Codec::H264 | Codec::H265))
+    };
+    // A igual resolución gana H.264 (más liviano de decodificar): el empate se rompe con `is_h264`.
+    let is_h264 = |p: &&Profile| p.codec == Codec::H264;
+    let grid = candidates().min_by_key(|p| (pixels(p), !is_h264(p)));
+    let full = candidates().max_by_key(|p| (pixels(p), is_h264(p)));
     match (grid, full) {
         (Some(grid), Some(full)) => Ok(Selection {
             grid: grid.clone(),
@@ -582,11 +595,39 @@ mod tests {
                 },
                 Profile {
                     token: "hevc".to_string(),
-                    codec: Codec::Unsupported("H265".to_string()),
+                    codec: Codec::H265,
                     width: 3840,
                     height: 2160
                 },
             ])
+        );
+    }
+
+    #[test]
+    fn encoding_names_are_case_insensitive_and_hevc_means_h265() {
+        let encodings = |names: &[&str]| -> Vec<Codec> {
+            let mut profiles = String::new();
+            for n in names {
+                profiles.push_str(&format!(
+                    "<trt:Profiles token=\"t\"><tt:Encoding>{n}</tt:Encoding></trt:Profiles>"
+                ));
+            }
+            parse_profiles(&profiles)
+                .unwrap()
+                .into_iter()
+                .map(|p| p.codec)
+                .collect()
+        };
+        assert_eq!(
+            encodings(&["h265", "H265", "HEVC", "hevc", "h264", "JPEG"]),
+            [
+                Codec::H265,
+                Codec::H265,
+                Codec::H265,
+                Codec::H265,
+                Codec::H264,
+                Codec::Unsupported("JPEG".to_string())
+            ]
         );
     }
 
@@ -631,6 +672,58 @@ mod tests {
         .unwrap();
         assert_eq!(selection.grid.token, "sub");
         assert_eq!(selection.full.token, "main");
+    }
+
+    #[test]
+    fn with_only_h265_profiles_grid_is_the_smallest_and_full_the_largest_and_both_are_h265() {
+        let selection = select_profiles(&[
+            profile("big", Codec::H265, 2560, 1440),
+            profile("small", Codec::H265, 640, 360),
+            profile("mid", Codec::H265, 1280, 720),
+        ])
+        .unwrap();
+        assert_eq!(selection.grid.token, "small");
+        assert_eq!(selection.full.token, "big");
+        assert_eq!(selection.grid.codec, Codec::H265);
+        assert_eq!(selection.full.codec, Codec::H265);
+    }
+
+    #[test]
+    fn h264_and_h265_profiles_compete_by_resolution_alone() {
+        let selection = select_profiles(&[
+            profile("main", Codec::H265, 1920, 1080),
+            profile("sub", Codec::H264, 640, 360),
+        ])
+        .unwrap();
+        assert_eq!(selection.grid.token, "sub");
+        assert_eq!(selection.full.token, "main");
+    }
+
+    #[test]
+    fn at_equal_resolution_h264_is_preferred_for_grid_and_for_full_whatever_the_order() {
+        let h264_first = [
+            profile("sub264", Codec::H264, 640, 360),
+            profile("sub265", Codec::H265, 640, 360),
+            profile("main264", Codec::H264, 1920, 1080),
+            profile("main265", Codec::H265, 1920, 1080),
+        ];
+        let mut h265_first = h264_first.clone();
+        h265_first.reverse();
+
+        for profiles in [h264_first, h265_first] {
+            let selection = select_profiles(&profiles).unwrap();
+            assert_eq!(selection.grid.token, "sub264");
+            assert_eq!(selection.full.token, "main264");
+        }
+    }
+
+    #[test]
+    fn without_h264_or_h265_profiles_there_is_no_compatible_stream() {
+        let jpeg = |token, w, h| profile(token, Codec::Unsupported("JPEG".to_string()), w, h);
+        assert_eq!(
+            select_profiles(&[jpeg("a", 640, 360), jpeg("b", 1920, 1080)]),
+            Err(CameraError::NoCompatibleStream)
+        );
     }
 
     #[test]

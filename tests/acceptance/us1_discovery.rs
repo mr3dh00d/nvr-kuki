@@ -384,7 +384,7 @@ fn a_yoosee_with_a_wrong_password_is_rejected_after_a_single_open_and_nothing_is
 #[test]
 fn a_camera_with_onvif_but_no_compatible_stream_never_triggers_the_rtsp_plan_b() {
     let mut onvif = FakeCamera::new(YOOSEE_USER, YOOSEE_PASSWORD);
-    onvif.h265_only = true;
+    onvif.profiles = crate::doubles::PROFILES_JPEG_ONLY;
     let rtsp = FakeRtsp::with_video_on(YOOSEE_USER, YOOSEE_PASSWORD, &["/onvif1", "/onvif2"]);
 
     let (result, store) = add_typed_camera(&onvif, &rtsp, YOOSEE_PASSWORD);

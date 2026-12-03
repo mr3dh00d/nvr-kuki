@@ -36,21 +36,21 @@ registra en `tdd/cycle-log.md`. Los ids `[Axx]`/`[Uxx]` remiten a `tdd/test-list
 
 **Independent Test**: agregar por IP una cámara solo H.265 y verla en vivo (A1–A6).
 
-- [ ] T010 [P] [US1] Tests [U12] y luego `Codec::H265` con persistencia `"h265"` en `crates/nvr-domain/src/camera.rs` y `store.rs` (data-model.md Codec)
-- [ ] T011 [US1] Tests [U16] [U17] [U18] [U19] y luego `DecoderFactory` y `VideoStream::codec()` en `crates/nvr-domain/src/ports.rs`, sesión que elige decodificador por el códec del stream en `session.rs`
-- [ ] T012 [US1] Tests [U13] [U15] y luego selección de perfiles que acepta H.265 en `crates/nvr-domain/src/onvif.rs` (data-model.md Selección)
-- [ ] T013 [US1] Test [U20] y luego el plan B guarda el códec del stream en `crates/nvr-domain/src/probe.rs`
-- [ ] T014 [US1] Test [U28] y luego la fábrica de decodificadores (H.264/H.265) en `crates/nvr-app` (`main.rs`, `screens/grid.rs`)
-- [ ] T015 [US1] Tests de aceptación [A1] [A2] [A3] [A4] [A5] [A6] [A10] [A11] [A12] [A13] en `tests/acceptance/us5_h265.rs`
+- [x] T010 [P] [US1] Tests [U12] y luego `Codec::H265` con persistencia `"h265"` en `crates/nvr-domain/src/camera.rs` y `store.rs` (data-model.md Codec)
+- [x] T011 [US1] Tests [U16] [U17] [U18] [U19] y luego `DecoderFactory` y `VideoStream::codec()` en `crates/nvr-domain/src/ports.rs`, sesión que elige decodificador por el códec del stream en `session.rs`
+- [x] T012 [US1] Tests [U13] [U15] y luego selección de perfiles que acepta H.265 en `crates/nvr-domain/src/onvif.rs` (data-model.md Selección)
+- [x] T013 [US1] Test [U20] y luego el plan B guarda el códec del stream en `crates/nvr-domain/src/probe.rs`
+- [x] T014 [US1] Test [U28] y luego la fábrica de decodificadores (H.264/H.265) en `crates/nvr-app` (`main.rs`, `screens/grid.rs`)
+- [x] T015 [US1] Tests de aceptación [A1] [A2] [A3] [A4] [A5] [A6] [A10] [A11] [A12] [A13] en `tests/acceptance/us5_h265.rs`
 
 ## Phase 4: User Story 2 - El equipo antiguo sigue respondiendo (P2)
 
-- [ ] T016 [US2] Test de aceptación [A7] (degradación por carga con una cámara H.265) en `tests/acceptance/us5_h265.rs`; si falla, ajustar `session.rs`
+- [x] T016 [US2] Test de aceptación [A7] (degradación por carga con una cámara H.265) en `tests/acceptance/us5_h265.rs`; si falla, ajustar `session.rs`
 - [ ] T017 [US2] Medición con el prototipo en el PC de la familia (quickstart §1) registrada en `research.md` R6 (requiere al usuario)
 
 ## Phase 5: User Story 3 - Preferir el formato más liviano (P3)
 
-- [ ] T018 [US3] Tests [U14] y de aceptación [A8] [A9], luego la preferencia H.264 a igual resolución en `crates/nvr-domain/src/onvif.rs`
+- [x] T018 [US3] Tests [U14] y de aceptación [A8] [A9], luego la preferencia H.264 a igual resolución en `crates/nvr-domain/src/onvif.rs`
 
 ## Phase 6: Polish
 

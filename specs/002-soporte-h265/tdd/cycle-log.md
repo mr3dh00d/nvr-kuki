@@ -132,3 +132,78 @@ existed and failed before the implementation.
 - Suite verde, lint limpio.
 - commit: none
 
+
+## Cycle 10: U12 persistencia "h265" (T010)
+
+- test (new): `store::tests::the_codec_is_written_and_read_back_as_h264_h265_or_the_unsupported_name`.
+- red: `left: Unsupported("h265") right: H265` (store.rs:548, la lectura no conocía "h265").
+- green: `match self.codec.as_str() { "h264" => H264, "h265" => H265, _ => Unsupported }`. refactor: none.
+
+## Cycle 11: U16-U19 fábrica de decodificadores en la sesión (T011)
+
+- scaffolding sin comportamiento: `DecoderFactory` en `ports.rs`; `SessionEnv.decoders` reemplaza a `decoder`; la sesión
+  agrupa stream + decodificador en `Link` (viven y mueren juntos) y pide el decodificador al abrir (primero con `H264`
+  fijo para ver los rojos). Dobles: `Rig` de `session::tests` solo cambia de firma (`SharedDecoder`/`ScriptFactory` devuelven
+  el mismo `ScriptDecoder`; sus accesos pasan de `rig.decoder.0` a `rig.decoder.borrow_mut().0`, sin tocar aserciones);
+  `us3_live_view.rs` usa `FakeDecoders`/`SlowDecoders` (fábricas en `doubles.rs`). nvr-app: `AppDecoders` con stub que falla.
+  Suite verde antes de los tests nuevos (157 + 44 + ...).
+- tests (new): `on_open_the_session_asks_the_factory_for_the_decoder_of_the_stream_codec`,
+  `a_saved_h265_camera_starts_connecting_and_opens_its_stream`, `a_reconnection_asks_the_factory_for_a_new_decoder`,
+  `a_factory_without_a_decoder_for_the_codec_leaves_the_session_unsupported_without_retrying`.
+- red U16: `left: [H264] right: [H265]`. U17: `left: Unsupported right: Connecting`. U19: `left: NoSignal right: Unsupported`.
+  U18 pasó de inmediato; rojo retro con mutante temporal (no pedir decodificador si `failures > 0`): `left: 1 right: 2`; revertido.
+- green: `decoder_for(&stream.codec())`; error de la fábrica -> `Unsupported` (terminal); `CameraSession::new` solo trata
+  `Codec::Unsupported(_)` como terminal (antes `!= H264`).
+- refactor: none. Los tests existentes con `Codec::Unsupported("h265")` siguen válidos tal cual.
+
+## Cycle 12: U13, U15 perfiles H.265 y U14 preferencia H.264 (T012, T018)
+
+- CAMBIO EXPLÍCITO de un test existente por cambio de spec (FR-001): `onvif::tests::profiles_give_resolution_and_codec_for_each_profile`
+  esperaba `Codec::Unsupported("H265")` para el perfil `H265`; ahora espera `Codec::H265`. Rojo previo:
+  `left: ...Unsupported("H265")... right: ...H265...`. Los otros tests de `select_profiles` con `Unsupported("H265")` siguen
+  válidos (cualquier `Unsupported` se ignora) y no se tocaron.
+- tests (new): `encoding_names_are_case_insensitive_and_hevc_means_h265`,
+  `with_only_h265_profiles_grid_is_the_smallest_and_full_the_largest_and_both_are_h265`,
+  `h264_and_h265_profiles_compete_by_resolution_alone`, `without_h264_or_h265_profiles_there_is_no_compatible_stream`,
+  `at_equal_resolution_h264_is_preferred_for_grid_and_for_full_whatever_the_order`.
+- red: parse `left: [Unsupported("h265"), Unsupported("H265"), Unsupported("HEVC"), ...] right: [H265, H265, H265, H265, H264, ...]`;
+  solo H.265: panic en `select_profiles(..).unwrap()` (onvif.rs:669); H.264+H.265: `left: "sub" right: "main"` en full;
+  empate (U14): `left: "main265" right: "main264"`. U15 pasó de inmediato; rojo retro con mutante (candidatos incluyen
+  `Unsupported(_)`): `left: Ok(Selection{..JPEG..}) right: Err(NoCompatibleStream)`; revertido.
+- green: parse acepta H265/HEVC sin distinguir mayúsculas; candidatos H264|H265; claves `(píxeles, es_h264)` (grid: `!es_h264` con `min`).
+
+## Cycle 13: U20 el plan B guarda el códec del stream (T013)
+
+- test (new): `probe::tests::the_saved_codec_is_the_one_the_main_stream_announces` (dobles del test: `DummyStream(Codec)`, `PathCamera::speaking`).
+- red: `left: H264 right: H265`. green: `codec = stream.codec()` del stream principal abierto. refactor: none.
+
+## Cycle 14: U28 fábrica de la app (T014)
+
+- test (new): `decoders::tests::the_factory_gives_each_codec_its_own_decoder_and_refuses_unsupported_ones` (clips reales: H.264 -> 640x360, H.265 -> 320x180).
+- red (contra el stub que siempre falla): `left: None right: Some((640, 360))`. green: `AppDecoders` -> `OpenH264Decoder`/`De265Decoder`/error;
+  cableada en `PortsFactory` (`SessionPorts.decoders`). Build release OK: `dist/nvr-kuki.exe` 5.99 MB (< 15 MB); imports solo
+  KERNEL32/advapi32/bcrypt/crypt32/dwmapi/gdi32/imm32/iphlpapi/msvcrt/ntdll/ole32/opengl32/shell32/shlwapi/user32/uxtheme/ws2_32
+  (sin libstdc++/libgcc/winpthread).
+
+## Cycle 15: A1-A13 aceptación H.265 (T015, T016, T018)
+
+- `tests/acceptance/us5_h265.rs` con `OpenH264Decoder`/`De265Decoder` reales y dobles de cámara/red (`ClipFeed` repite los clips
+  del fixture, modos Live/Stalled/Down/Garbage/Undecodable) sobre `FakeClock`; sin dormir. Fixtures ONVIF nuevos
+  (`get_profiles_{h265_main_sub,jpeg_only,equal_resolution,h264_sub_h265_main}.xml`); `FakeCamera.profiles` reemplaza a `h265_only`;
+  `FakeRtsp.h265_paths`.
+- CAMBIO EXPLÍCITO de 2 tests existentes (solo su preparación, aserciones intactas): `us2_credentials::a_device_without_h264_profiles_is_rejected_as_incompatible`
+  y `us1_discovery::a_camera_with_onvif_but_no_compatible_stream_never_triggers_the_rtsp_plan_b` usaban un dispositivo solo H.265 como
+  "sin formato compatible"; con la v2 H.265 es compatible (fallaban con `NoCompatibleStream` esperado), así que ahora usan
+  `PROFILES_JPEG_ONLY`.
+- red A2: `left: H264 right: H265` (`inspect_camera` fijaba `Codec::H264`); green: `codec: selection.grid.codec`.
+- A1, A3-A13 pasaron de inmediato (el trabajo ya estaba hecho por T011-T013). Rojo retro con mutantes temporales, todos revertidos:
+  A1 (plan B guarda H264) -> A1 falla; factory fija en H264 -> 7 fallan (A3, A4, A5, A6, A7, A12, A13); A8 (desempate invertido en full) -> A8;
+  A10 (candidatos incluyen Unsupported) -> A10; sesión que trata H265 guardado como no soportado -> 8 fallan; A7 (sin tiempo de decodificación) -> A7;
+  A11 (lee "h264" como Unsupported) -> A11; A4 (ampliar ignorado) -> A4; A12 (`decode().unwrap()`) -> A12 (primero la basura RTP de
+  libde265 nunca daba `DecodeError`, el test no ejercitaba el camino; se añadió `Undecodable` con el clip de 10 bits y entonces el mutante lo mata).
+  A9 pasó de inmediato y queda cubierto por U13/U14 (mismo código de selección y `requested_tokens`).
+- Suite verde, lint limpio, build OK.
+- A9 retro rojo: mutante (grid con `max_by_key`) -> A9 y A2 fallan; revertido.
+- mutation (nvr-domain: session, onvif, probe, camera, store): 292 mutantes, 261 caught, 30 unviable, 1 timeout
+  (`session.rs:151` `||`->`&&` en `CameraSession::run`: bucle infinito, preexistente), 0 MISSED.
+- commit: none

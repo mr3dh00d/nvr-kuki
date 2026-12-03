@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod decoders;
 mod frames;
 mod icon;
 mod notices;
@@ -15,12 +16,12 @@ use nvr_domain::ports::{Clock, Rng};
 use nvr_domain::ports::{SecretError, SecretProtector};
 use nvr_domain::store::load_store;
 use nvr_infra::fs::FsConfigStorage;
-use nvr_infra::h264::OpenH264Decoder;
 use nvr_infra::http::HttpSoapTransport;
 use nvr_infra::logging::FileLogger;
 use nvr_infra::rtsp::RetinaVideoSource;
 use nvr_infra::udp::{local_lan_interfaces, UdpDiscoveryTransport};
 
+use crate::decoders::AppDecoders;
 use crate::notices::Notices;
 use crate::screens::credentials::{CredentialsScreen, Services};
 use crate::screens::grid::{PortsFactory, SessionPorts};
@@ -55,7 +56,7 @@ fn main() -> eframe::Result<()> {
     let video = RetinaVideoSource::new();
     let ports: PortsFactory = Arc::new(move || SessionPorts {
         source: Box::new(video.clone()),
-        decoder: Box::new(OpenH264Decoder::new().expect("OpenH264 no está disponible")),
+        decoders: Box::new(AppDecoders),
         clock: Box::new(SystemClock),
         rng: Box::new(SystemRng(clock_seed())),
     });

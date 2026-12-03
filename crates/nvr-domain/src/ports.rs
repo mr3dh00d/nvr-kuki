@@ -113,6 +113,12 @@ pub trait FrameDecoder {
     fn decode_skipping(&mut self, unit: &AccessUnit) -> Result<(), DecodeError>;
 }
 
+/// Crea el decodificador adecuado para un códec (contracts/video-ports.md).
+pub trait DecoderFactory {
+    /// Error si no hay decodificador para el códec (p. ej. `Codec::Unsupported`).
+    fn decoder_for(&self, codec: &Codec) -> Result<Box<dyn FrameDecoder>, DecodeError>;
+}
+
 /// Protección de contraseñas en reposo (DPAPI en Windows).
 pub trait SecretProtector {
     fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, SecretError>;

@@ -13,6 +13,7 @@ path = "src/main.rs"
 nvr-domain = { path = "../nvr-domain" }
 nvr-infra = { path = "../nvr-infra" }
 eframe.workspace = true
+log.workspace = true
 
 # Pin temporal: wayland-scanner >= 0.31.10 arrastra quick-xml 0.41 (MSRV 1.79). Solo Linux (dev/tests en Docker).
 [target.'cfg(target_os = "linux")'.dependencies]

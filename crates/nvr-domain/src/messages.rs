@@ -2,7 +2,7 @@
 
 use crate::discovery::DiscoveryOutcome;
 use crate::ports::CameraError;
-use crate::store::StoreError;
+use crate::store::{StoreError, StoreWarning};
 
 /// Mensaje para el resultado de una búsqueda, si necesita uno.
 pub fn discovery_message(outcome: &DiscoveryOutcome) -> Option<String> {
@@ -40,6 +40,29 @@ pub fn store_message(error: &StoreError) -> String {
         StoreError::Storage => (
             "No se pudo guardar la configuración.",
             "Verifica que el disco tenga espacio e intenta de nuevo.",
+        ),
+    };
+    format!("{headline} {action}")
+}
+
+/// Aviso al cargar la configuración.
+pub fn warning_message(warning: &StoreWarning) -> String {
+    let (headline, action) = match warning {
+        StoreWarning::CorruptFileQuarantined => (
+            "El archivo de configuración estaba dañado y se guardó una copia aparte.",
+            "Intenta buscar tus cámaras de nuevo desde \"Buscar cámaras\".",
+        ),
+        StoreWarning::NewerVersion => (
+            "La configuración es de una versión más nueva de la app.",
+            "Verifica que estés usando la última versión.",
+        ),
+        StoreWarning::DuplicateDevice(_) => (
+            "Una cámara estaba repetida en la configuración y se muestra una sola vez.",
+            "Revisa la lista de cámaras.",
+        ),
+        StoreWarning::UndecryptablePassword(_) => (
+            "No se pudo recuperar la contraseña de una cámara guardada.",
+            "Revisa la contraseña de esa cámara e intenta de nuevo.",
         ),
     };
     format!("{headline} {action}")
@@ -171,6 +194,42 @@ mod tests {
             assert!(
                 JARGON.iter().all(|word| !text.contains(word)),
                 "{error:?}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn load_warnings_have_spanish_messages_with_a_suggested_action() {
+        let id = || crate::camera::DeviceId("urn:uuid:x".to_string());
+        let cases = [
+            (
+                StoreWarning::CorruptFileQuarantined,
+                "El archivo de configuración estaba dañado",
+            ),
+            (
+                StoreWarning::NewerVersion,
+                "La configuración es de una versión más nueva",
+            ),
+            (
+                StoreWarning::DuplicateDevice(id()),
+                "Una cámara estaba repetida",
+            ),
+            (
+                StoreWarning::UndecryptablePassword(id()),
+                "No se pudo recuperar la contraseña",
+            ),
+        ];
+        for (warning, headline) in cases {
+            let text = warning_message(&warning);
+            assert!(text.starts_with(headline), "{warning:?}: {text}");
+            let action = &text[headline.len()..];
+            assert!(
+                ACTION_VERBS.iter().any(|verb| action.contains(verb)),
+                "{warning:?} sin accion sugerida: {text}"
+            );
+            assert!(
+                JARGON.iter().all(|word| !text.contains(word)),
+                "{warning:?}: {text}"
             );
         }
     }

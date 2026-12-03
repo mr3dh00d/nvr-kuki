@@ -20,7 +20,7 @@ Detalles y alternativas en [research.md](./research.md).
 
 **Primary Dependencies**: `eframe`/`egui` (glow, línea con MSRV ≤ 1.77, a confirmar en T001), `retina` + `tokio`
 (RTSP), `openh264` (decodificación H.264, enlazado estático), `quick-xml`, `ureq`, `sha1`, `serde`/`serde_json`,
-`windows-sys` (DPAPI), `log`, `if-addrs` (enumerar interfaces IPv4 para sondear cada una, research R3: la std no lo permite; elegido por el usuario el 2026-12-03 frente a solo la interfaz principal o una llamada propia a `GetAdaptersAddresses`). Cada una con MSRV ≤ 1.77 verificado en T001.
+`windows-sys` (DPAPI), `log`, `if-addrs` (enumerar interfaces IPv4 para sondear cada una, research R3: la std no lo permite; elegido por el usuario el 2026-12-03 frente a solo la interfaz principal o una llamada propia a `GetAdaptersAddresses`). `futures` 0.3 como dependencia directa de `nvr-infra` solo para leer el stream de `retina` (`StreamExt`); ya estaba en el árbol vía `retina`, no agrega crates. Cada una con MSRV ≤ 1.77 verificado en T001.
 
 **Storage**: archivo `cameras.json` en `%APPDATA%\nvr-kuki\` con contraseñas protegidas por DPAPI
 ([contrato](./contracts/config-file.md)).

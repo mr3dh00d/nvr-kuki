@@ -6,4 +6,5 @@ pub mod fs;
 pub mod h264;
 pub mod http;
 pub mod logging;
+pub mod rtsp;
 pub mod udp;

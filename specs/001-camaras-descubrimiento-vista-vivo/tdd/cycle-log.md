@@ -1252,3 +1252,35 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - Behaviors DONE: A12-A17, A33, A34, U63-U75, U78-U84, U86-U88, U97, U118-U124. BLOCKED: U96 (dependencia). No se hizo U76, U77 ni A24 (fase de pulido).
 - No se anadio ninguna dependencia al repo; `Cargo.lock` no cambio.
 - `.git/info/tdd-single.sh` y `.git/info/suite.sh` son ayudantes locales (no versionados) que envuelven el comando `single` y la suite del perfil.
+
+## Cycle 143: U96 RetinaVideoSource contra un servidor RTSP falso (T060/T066; adaptador construido test-after en copia, aplicado aqui con rojo real)
+
+- test: `rtsp_decode::the_rtsp_source_delivers_the_access_units_of_the_fake_server` y `rtsp_decode::the_rtsp_source_reports_rejected_credentials` (`tests/integration/rtsp_decode.rs`, servidor RTSP falso en loopback)
+- origen: el codigo salio de una copia de trabajo (ciclo 142, test-after). Aqui se aplico con disciplina: primero solo el test, el servidor falso y un marcador `RetinaVideoSource` cuyo `open` devolvia `Unreachable`; despues el adaptador.
+- red: `cargo test --locked -p nvr-tests --test integration the_rtsp_source` -> `abre el stream con las credenciales por autenticación RTSP: Unreachable` y `assertion failed: matches!(result, Err(StreamError::CredentialsRejected))`
+- green: `crates/nvr-infra/src/rtsp.rs` del parche (retina sobre tokio de 2 hilos, TCP interleaved, 401 -> `CredentialsRejected`, avcC/AVC -> Annex-B), `futures = "0.3"` en `nvr-infra` (Cargo.lock solo gana la linea `"futures"`), `main.rs` usa `RetinaVideoSource` en lugar de `UnwiredVideoSource`. Suite -> verde.
+- tambien: `log` con la feature `std` en el workspace (`cargo build -p nvr-infra` solo fallaba en `log::set_boxed_logger`); el Cargo.lock no cambia por ello.
+- refactor: none needed. Parche `.patch` borrado.
+- commit: none (lead commits after review)
+
+## Cycle 144: A18 la pantalla inicial es la vista en vivo con camaras guardadas (T071; caracterizacion)
+
+- test: `us4_non_technical::with_saved_cameras_the_initial_screen_is_the_live_view`
+- red: n/a, el comportamiento ya existia (U63). Mutante deliberado (`is_empty()` negado en `initial_screen`) -> `left: Welcome right: LiveView`; restaurado y en verde.
+- green: sin cambio de produccion. T074: `initial_screen` ya existia y `App::new` lo usa (verificado).
+- commit: none (lead commits after review)
+
+## Cycle 145: A26 archivo dañado -> lista vacia, aviso en español y copia .bak (T073, T075)
+
+- test: `us4_non_technical::a_corrupt_config_file_starts_empty_with_a_spanish_warning_and_a_backup` y `notices::tests::load_warnings_become_spanish_notices_until_dismissed` (nuevo, `crates/nvr-app/src/notices.rs`)
+- red: marcador `warning_message` que devolvia "" -> panic en `assert!(text.contains("dañado"))` (`us4_non_technical.rs:66`); luego marcador `Notices::from_warnings` vacio -> `left: [] right: ["El archivo de configuración estaba dañado ..."]`
+- green: `messages::warning_message` (las 4 variantes de `StoreWarning`), `Notices` (estado de avisos descartable), y cableado: `main.rs` registra cada aviso con `log::warn!` (nvr-app gana `log`) y `App` pinta una franja con "Entendido" (glue sin test). Suite -> verde.
+- refactor: none needed
+- commit: none (lead commits after review)
+
+## Cycle 146: A19 todo mensaje visible en español, con accion, sin jerga ni contraseña (T072)
+
+- test: `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password` (recorre `user_message`, `store_message`, `discovery_message`, `warning_message`; 23 mensajes)
+- red: n/a, los textos ya cumplian. Mutante deliberado (un aviso con "Mira la lista de cámaras (HTTP 404)") -> `sin accion sugerida: ... (HTTP 404).`; restaurado y en verde. Las etiquetas de estado de `grid.rs` ya las fija U123.
+- green: sin cambio de produccion. T106/T107 (gates US4): suite completa en verde.
+- commit: none (lead commits after review)

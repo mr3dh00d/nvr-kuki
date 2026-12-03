@@ -175,7 +175,7 @@ Conectando → Con señal → Sin señal → Conectando; el fallo de una no afec
 - [X] T057 [P] [US3] Test de aceptación 3.5: sin cámaras guardadas, la pantalla inicial es la de bienvenida, en `tests/acceptance/us3_live_view.rs` [A16]
 - [X] T058 [P] [US3] Test de aceptación 3.6: ampliar una cámara con señal cambia a `full_uri` y volver restaura `grid_uri`, en `tests/acceptance/us3_live_view.rs` [A17]
 - [X] T059 [P] [US3] Test de aceptación de estados terminales: códec no H.264 → `Unsupported`; 401 → `AuthFailed` sin reintentos automáticos, en `tests/acceptance/us3_live_view.rs` [U72] [U73]
-- [ ] T060 [P] [US3] Test de integración: `RetinaVideoSource` contra un servidor RTSP falso en loopback que sirve el clip H.264 de prueba, y `OpenH264Decoder` produce cuadros RGBA, en `tests/integration/rtsp_decode.rs` [U96] [U97]
+- [X] T060 [P] [US3] Test de integración: `RetinaVideoSource` contra un servidor RTSP falso en loopback que sirve el clip H.264 de prueba, y `OpenH264Decoder` produce cuadros RGBA, en `tests/integration/rtsp_decode.rs` [U96] [U97]
 
 ### Implementation for User Story 3
 
@@ -184,7 +184,7 @@ Conectando → Con señal → Sin señal → Conectando; el fallo de una no afec
 - [X] T063 [US3] Test unitario + espera exponencial con tope (1, 2, 4 … 15 s) y jitter desde `Rng` en `crates/nvr-domain/src/session.rs` [U68] [U69] [U70] [U71]
 - [X] T064 [US3] Implementar `CameraSession::run(source, decoder, clock, rng, sink)` con tiempo de espera de 10 s sin datos y selección de stream grid/full, en `crates/nvr-domain/src/session.rs` (data-model.md `StreamSelection.grid_uri`, `StreamSelection.full_uri`, `StreamSelection.codec`) [U72] [U73] [U74] [U75]
 - [X] T065 [US3] Implementar `grid_for(count, w, h, aspect)` en `crates/nvr-domain/src/layout.rs` [U78] [U79] [U80] [U81] [U82] [U83] [U84]
-- [ ] T066 [P] [US3] Implementar `RetinaVideoSource`/`VideoStream` con `retina` sobre `tokio` de 2 hilos, TCP interleaved y credenciales por autenticación RTSP, en `crates/nvr-infra/src/rtsp.rs` [U96]
+- [X] T066 [P] [US3] Implementar `RetinaVideoSource`/`VideoStream` con `retina` sobre `tokio` de 2 hilos, TCP interleaved y credenciales por autenticación RTSP, en `crates/nvr-infra/src/rtsp.rs` [U96]
 - [X] T067 [P] [US3] Implementar `OpenH264Decoder` con conversión YUV→RGBA en el hilo de decodificación en `crates/nvr-infra/src/h264.rs` [U97]
 - [X] T068 [P] [US3] Test unitario + buzón de último cuadro (descarta el anterior si no se consumió) en `crates/nvr-app/src/frames.rs` (research R6) [U86] [U87] [U88]
 - [x] T069 [US3] Pantalla de cuadrícula: un hilo por sesión, textura solo con cuadro nuevo, nombre y estado por recuadro ("Conectando…", "Sin señal", "Formato no compatible", "Revisar contraseña"), clic para ampliar y volver, en `crates/nvr-app/src/screens/grid.rs`
@@ -210,17 +210,17 @@ error del dominio pasan la revisión de texto (español, sin códigos ni contras
 
 ### Tests for User Story 4 ⚠️ (escribir primero y ver en rojo)
 
-- [ ] T071 [P] [US4] Test de aceptación 4.1: `initial_screen(load_store(...))` devuelve la vista en vivo si hay cámaras y la bienvenida si no, en `tests/acceptance/us4_non_technical.rs` [A18]
-- [ ] T072 [P] [US4] Test de aceptación 4.2 / SC-006: recorre todas las variantes de error y verifica que el mensaje está en español, indica qué hacer y no contiene códigos HTTP, nombres de excepciones, XML ni la contraseña, en `tests/acceptance/us4_non_technical.rs` [A19]
-- [ ] T073 [P] [US4] Test de aceptación de caso límite: archivo de configuración dañado → arranca igual, lista vacía, aviso en español y copia `.bak`, en `tests/acceptance/us4_non_technical.rs` [A26]
+- [X] T071 [P] [US4] Test de aceptación 4.1: `initial_screen(load_store(...))` devuelve la vista en vivo si hay cámaras y la bienvenida si no, en `tests/acceptance/us4_non_technical.rs` [A18]
+- [X] T072 [P] [US4] Test de aceptación 4.2 / SC-006: recorre todas las variantes de error y verifica que el mensaje está en español, indica qué hacer y no contiene códigos HTTP, nombres de excepciones, XML ni la contraseña, en `tests/acceptance/us4_non_technical.rs` [A19]
+- [X] T073 [P] [US4] Test de aceptación de caso límite: archivo de configuración dañado → arranca igual, lista vacía, aviso en español y copia `.bak`, en `tests/acceptance/us4_non_technical.rs` [A26]
 
 ### Implementation for User Story 4
 
-- [ ] T074 [US4] Implementar `initial_screen` en `crates/nvr-domain/src/store.rs` y usarlo en el arranque de `crates/nvr-app/src/app.rs` (FR-015) [U63] [A18] [A16]
-- [ ] T075 [US4] Completar en `crates/nvr-domain/src/messages.rs` los textos que falten según T072 y mostrar el aviso de archivo dañado en `crates/nvr-app/src/app.rs` [U85] [A19] [A26]
+- [X] T074 [US4] Implementar `initial_screen` en `crates/nvr-domain/src/store.rs` y usarlo en el arranque de `crates/nvr-app/src/app.rs` (FR-015) [U63] [A18] [A16]
+- [X] T075 [US4] Completar en `crates/nvr-domain/src/messages.rs` los textos que falten según T072 y mostrar el aviso de archivo dañado en `crates/nvr-app/src/app.rs` [U85] [A19] [A26]
 
-- [ ] T106 [US4] Confirmar en verde el test de aceptación de US4.1 con la suite completa antes de cerrar la historia, en `tests/acceptance/` [A18]
-- [ ] T107 [US4] Confirmar en verde el test de aceptación de US4.2 con la suite completa antes de cerrar la historia, en `tests/acceptance/` [A19]
+- [X] T106 [US4] Confirmar en verde el test de aceptación de US4.1 con la suite completa antes de cerrar la historia, en `tests/acceptance/` [A18]
+- [X] T107 [US4] Confirmar en verde el test de aceptación de US4.2 con la suite completa antes de cerrar la historia, en `tests/acceptance/` [A19]
 
 **Checkpoint**: todas las historias funcionan de forma independiente.
 

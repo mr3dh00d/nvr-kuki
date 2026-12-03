@@ -1513,6 +1513,7 @@ name = "nvr-app"
 version = "0.0.0"
 dependencies = [
  "eframe",
+ "log",
  "nvr-domain",
  "nvr-infra",
  "wayland-scanner",
@@ -1533,6 +1534,7 @@ dependencies = [
 name = "nvr-infra"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "if-addrs",
  "log",
  "nvr-domain",

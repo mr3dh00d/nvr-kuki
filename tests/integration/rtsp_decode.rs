@@ -1,7 +1,14 @@
 //! Integración: `OpenH264Decoder` y `RetinaVideoSource` con el clip H.264 de prueba.
 
-use nvr_domain::ports::{AccessUnit, FrameDecoder};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+use nvr_domain::camera::{Credentials, RtspUri};
+use nvr_domain::ports::{AccessUnit, FrameDecoder, StreamError, VideoSource};
 use nvr_infra::h264::OpenH264Decoder;
+use nvr_infra::rtsp::RetinaVideoSource;
 
 const CLIP: &[u8] = include_bytes!("../fixtures/video/clip_640x360.h264");
 const CLIP_WIDTH: u32 = 640;
@@ -50,4 +57,211 @@ fn the_decoder_turns_the_test_clip_into_an_rgba_frame_of_640_by_360() {
         "cuadrado rojo: {square:?}"
     );
     assert_eq!(square[3], 255);
+}
+
+const USER: &str = "admin";
+const PASSWORD: &str = "clave-Secreta";
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// NAL del clip sin su código de inicio.
+fn nals(clip: &[u8]) -> Vec<&[u8]> {
+    let starts: Vec<usize> = (0..clip.len().saturating_sub(3))
+        .filter(|&i| clip[i..i + 3] == [0, 0, 1])
+        .collect();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(n, &start)| {
+            let end = starts.get(n + 1).map_or(clip.len(), |&next| next);
+            let mut nal = &clip[start + 3..end];
+            while nal.last() == Some(&0) {
+                nal = &nal[..nal.len() - 1];
+            }
+            nal
+        })
+        .collect()
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |acc, (i, &b)| acc | u32::from(b) << (16 - 8 * i));
+        for i in 0..=chunk.len() {
+            out.push(ALPHABET[(n >> (18 - 6 * i)) as usize & 63] as char);
+        }
+        out.extend(std::iter::repeat('=').take(3 - chunk.len()));
+    }
+    out
+}
+
+/// Lee una solicitud RTSP: línea inicial y cabeceras.
+fn read_request(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<(String, String)>)> {
+    let mut first = String::new();
+    if reader.read_line(&mut first).ok()? == 0 {
+        return None;
+    }
+    let mut headers = Vec::new();
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).ok()?;
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        let (name, value) = line.split_once(':')?;
+        headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
+    }
+    Some((first.trim_end().to_string(), headers))
+}
+
+/// Servidor RTSP falso: pide autenticación Basic, describe el clip por SDP y lo entrega por TCP
+/// interleaved (un paquete RTP por NAL). Devuelve la URL (sin credenciales) y el hilo.
+fn spawn_rtsp_server() -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let base = format!("rtsp://{}/camera", listener.local_addr().unwrap());
+    let url = base.clone();
+    let handle = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(READ_TIMEOUT)).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        let expected = format!("Basic {}", base64(format!("{USER}:{PASSWORD}").as_bytes()));
+        let nals = nals(CLIP);
+        while let Some((request, headers)) = read_request(&mut reader) {
+            let header = |name: &str| {
+                headers
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+            };
+            let cseq = header("cseq").unwrap_or_default();
+            let reply = |status: &str, extra: &str, body: &str| {
+                format!(
+                    "RTSP/1.0 {status}\r\nCSeq: {cseq}\r\n{extra}Content-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            if header("authorization").as_deref() != Some(expected.as_str()) {
+                let challenge = "WWW-Authenticate: Basic realm=\"fake\"\r\n";
+                writer
+                    .write_all(reply("401 Unauthorized", challenge, "").as_bytes())
+                    .unwrap();
+                continue;
+            }
+            let method = request.split(' ').next().unwrap();
+            match method {
+                "DESCRIBE" => {
+                    let sdp = format!(
+                        "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=Fake\r\nt=0 0\r\n\
+                         m=video 0 RTP/AVP 96\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:96 H264/90000\r\n\
+                         a=fmtp:96 packetization-mode=1;profile-level-id={:02X}{:02X}{:02X};\
+                         sprop-parameter-sets={},{}\r\na=control:trackID=0\r\n",
+                        nals[0][1],
+                        nals[0][2],
+                        nals[0][3],
+                        base64(nals[0]),
+                        base64(nals[1]),
+                    );
+                    let extra =
+                        format!("Content-Type: application/sdp\r\nContent-Base: {base}/\r\n");
+                    writer
+                        .write_all(reply("200 OK", &extra, &sdp).as_bytes())
+                        .unwrap();
+                }
+                "SETUP" => {
+                    let extra = "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\
+                                 Session: 12345678;timeout=60\r\n";
+                    writer
+                        .write_all(reply("200 OK", extra, "").as_bytes())
+                        .unwrap();
+                }
+                "PLAY" => {
+                    let extra = "Session: 12345678\r\n";
+                    writer
+                        .write_all(reply("200 OK", extra, "").as_bytes())
+                        .unwrap();
+                    send_clip(&mut writer, &nals);
+                }
+                _ => {
+                    writer
+                        .write_all(reply("200 OK", "", "").as_bytes())
+                        .unwrap();
+                }
+            }
+        }
+    });
+    (url, handle)
+}
+
+/// Un paquete RTP interleaved por NAL; el marcador va en la última NAL de cada imagen.
+fn send_clip(writer: &mut TcpStream, nals: &[&[u8]]) {
+    let (mut seq, mut picture) = (0u16, 0u32);
+    for nal in nals {
+        let kind = nal[0] & 0x1f;
+        let ends_picture = matches!(kind, 1 | 5);
+        let mut packet = vec![0x80, 96 | if ends_picture { 0x80 } else { 0 }];
+        packet.extend_from_slice(&seq.to_be_bytes());
+        packet.extend_from_slice(&(picture * 9_000).to_be_bytes());
+        packet.extend_from_slice(&0x1234_5678u32.to_be_bytes());
+        packet.extend_from_slice(nal);
+        let mut framed = vec![b'$', 0];
+        framed.extend_from_slice(&(packet.len() as u16).to_be_bytes());
+        framed.extend_from_slice(&packet);
+        writer.write_all(&framed).unwrap();
+        seq += 1;
+        if ends_picture {
+            picture += 1;
+        }
+    }
+    writer.flush().unwrap();
+}
+
+fn credentials() -> Credentials {
+    Credentials::new(USER, PASSWORD).unwrap()
+}
+
+#[test]
+fn the_rtsp_source_delivers_the_access_units_of_the_fake_server() {
+    let (url, server) = spawn_rtsp_server();
+    let source = RetinaVideoSource::new();
+
+    let mut stream = source
+        .open(&RtspUri::parse(&url).unwrap(), &credentials())
+        .expect("abre el stream con las credenciales por autenticación RTSP");
+    let units: Vec<AccessUnit> = (0..10)
+        .map(|_| stream.next_access_unit(READ_TIMEOUT).unwrap())
+        .collect();
+
+    assert_eq!(units.len(), access_units(CLIP).len());
+    assert_eq!(
+        &units[0].0[..5],
+        &[0, 0, 0, 1, 0x67],
+        "el primero empieza con el SPS"
+    );
+    let mut decoder = OpenH264Decoder::new().unwrap();
+    let frames = units
+        .iter()
+        .filter_map(|unit| decoder.decode(unit).unwrap())
+        .count();
+    assert_eq!(frames, 10);
+    drop(stream);
+    drop(source);
+    let _ = server.join();
+}
+
+#[test]
+fn the_rtsp_source_reports_rejected_credentials() {
+    let (url, server) = spawn_rtsp_server();
+    let source = RetinaVideoSource::new();
+    let wrong = Credentials::new(USER, "otra-clave").unwrap();
+
+    let result = source.open(&RtspUri::parse(&url).unwrap(), &wrong);
+
+    assert!(matches!(result, Err(StreamError::CredentialsRejected)));
+    drop(source);
+    let _ = server.join();
 }

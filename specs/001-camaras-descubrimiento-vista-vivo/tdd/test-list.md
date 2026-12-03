@@ -45,15 +45,15 @@ Tests en `tests/acceptance/` (`cargo test -p nvr-tests --test acceptance`).
 | A15 | Al cambiar el tamaño de la ventana, la cuadrícula recalculada mantiene recuadros 16:9 dentro de la ventana | US3.4, FR-010 | example | DONE | `us3_live_view::the_grid_maximizes_the_cell_area_and_keeps_16_9_for_any_window_size` |
 | A16 | Sin cámaras guardadas, la pantalla inicial es la bienvenida | US3.5, FR-015 | example | DONE | `us3_live_view::without_saved_cameras_the_initial_screen_is_the_welcome` |
 | A17 | Ampliar una cámara con señal cambia su sesión al stream full, y volver restaura el grid | US3.6, FR-014 | example | DONE | `us3_live_view::zooming_a_live_camera_switches_to_the_full_stream_and_going_back_restores_the_grid` |
-| A18 | Con cámaras guardadas, la pantalla inicial es la vista en vivo | US4.1, FR-015 | example | PENDING | |
-| A19 | Todo mensaje de error visible está en español, dice qué hacer y no contiene códigos, XML ni la contraseña | US4.2, FR-016, SC-006 | example | PENDING | |
+| A18 | Con cámaras guardadas, la pantalla inicial es la vista en vivo | US4.1, FR-015 | example | DONE | `us4_non_technical::with_saved_cameras_the_initial_screen_is_the_live_view` |
+| A19 | Todo mensaje de error visible está en español, dice qué hacer y no contiene códigos, XML ni la contraseña | US4.2, FR-016, SC-006 | example | DONE | `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password` |
 | A20 | Una cámara guardada que responde desde otra IP actualiza su dirección sin duplicarse ni pedir credenciales | EC-1 | example | DONE | `us2_credentials::a_camera_that_changed_ip_is_updated_by_device_id_without_duplicating_or_asking_again` |
 | A21 | Dos cámaras con el mismo nombre aparecen ambas, distinguibles por su IP | EC-2, FR-003 | example | DONE | `us1_discovery::same_name_cameras_are_both_listed_and_tell_apart_by_ip` |
 | A22 | Sin red local, la búsqueda termina con el aviso de red no disponible en vez de esperar sin mensaje | EC-3 | example | DONE | `us1_discovery::network_down_gives_a_message_instead_of_silence` |
 | A23 | Un dispositivo sin perfiles H.264 se rechaza al agregar con "no ofrece video en formato compatible" | EC-4, FR-006 | example | DONE | `us2_credentials::a_device_without_h264_profiles_is_rejected_as_incompatible` |
 | A24 | Si la decodificación no alcanza el presupuesto, la sesión baja el fps objetivo e informa la reducción | EC-5, FR-018 | example | PENDING | |
 | A25 | Una contraseña con acentos y símbolos se valida y se guarda correctamente | EC-6 | example | DONE | `us2_credentials::a_password_with_accents_and_symbols_is_validated_and_saved` |
-| A26 | Con el archivo de configuración dañado, la app arranca con lista vacía, un aviso en español y una copia `.bak` | EC-7 | example | PENDING | |
+| A26 | Con el archivo de configuración dañado, la app arranca con lista vacía, un aviso en español y una copia `.bak` | EC-7 | example | DONE | `us4_non_technical::a_corrupt_config_file_starts_empty_with_a_spanish_warning_and_a_backup`, `notices::tests::load_warnings_become_spanish_notices_until_dismissed` |
 | A27 | Cerrar la app con una búsqueda en curso la cancela y libera el hilo de búsqueda | EC-8 | example | DONE | `screens::search::tests::dropping_the_worker_cancels_the_search_and_ends_its_thread` |
 | A28 | Ni el archivo guardado ni los registros capturados contienen la contraseña en claro | FR-007, FR-008, SC-007 | example | DONE | `us2_credentials::neither_the_file_nor_anything_printable_contains_the_plain_password` |
 | A29 | Agregar una cámara solo envía solicitudes autenticadas con las credenciales que ingresó el usuario | FR-005 | example | DONE | `us2_credentials::only_authenticated_requests_with_the_users_credentials_are_sent` |
@@ -240,7 +240,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U107 | `HttpSoapTransport` devuelve estado y cuerpo de una respuesta 200 válida (agregado: T038 pide el caso de respuesta válida) | FR-006 | example | DONE | `soap_http::http_transport_returns_status_and_body_of_a_valid_response` |
 | U94 | `FsConfigStorage::write_atomic` deja el contenido nuevo y ningún `.tmp` | FR-007 | example | DONE | `fs_storage::write_atomic_leaves_the_new_content_and_no_tmp_file` |
 | U95 | `FsConfigStorage::quarantine_corrupt` renombra a `cameras.json.bak-AAAAMMDD-HHMMSS` | EC-7 | example | DONE | `fs_storage::quarantine_renames_the_file_with_a_utc_timestamp` |
-| U96 | `RetinaVideoSource` entrega unidades de acceso H.264 desde un servidor RTSP falso | FR-010 | example | BLOCKED | validado en una copia; falta `futures` como dependencia directa de `nvr-infra`, parche en `tdd/u96-rtsp-adapter.patch` (ciclo 142) |
+| U96 | `RetinaVideoSource` entrega unidades de acceso H.264 desde un servidor RTSP falso | FR-010 | example | DONE | `rtsp_decode::the_rtsp_source_delivers_the_access_units_of_the_fake_server`, `rtsp_decode::the_rtsp_source_reports_rejected_credentials` |
 | U97 | `OpenH264Decoder` produce un cuadro RGBA de 640×360 desde el clip de prueba | FR-010 | example | DONE | `rtsp_decode::the_decoder_turns_the_test_clip_into_an_rgba_frame_of_640_by_360` |
 | U98 | El registro reemplaza usuario y contraseña de una URL RTSP por `***` | FR-008 | example | DONE | `logging::tests::user_and_password_of_an_rtsp_url_are_replaced_by_stars` |
 | U99 | El registro rota al superar 1 MB y conserva como máximo 3 archivos | INV: logs acotados (research R7b) | example | DONE | `log_rotation::log_rotates_past_the_limit_and_keeps_at_most_three_files` |

@@ -3,6 +3,7 @@
 use eframe::egui;
 use nvr_domain::store::{initial_screen, InitialScreen};
 
+use crate::notices::Notices;
 use crate::screens::credentials::{CredentialsScreen, SharedStore};
 use crate::screens::grid::{GridScreen, PortsFactory};
 use crate::screens::search::SearchScreen;
@@ -25,6 +26,7 @@ pub struct App {
     ports: PortsFactory,
     grid: Option<GridScreen>,
     screen: Screen,
+    notices: Notices,
 }
 
 impl App {
@@ -33,6 +35,7 @@ impl App {
         credentials: CredentialsScreen,
         store: SharedStore,
         ports: PortsFactory,
+        notices: Notices,
     ) -> Self {
         let screen = match initial_screen(&store.lock().unwrap()) {
             InitialScreen::LiveView => Screen::Live,
@@ -45,6 +48,7 @@ impl App {
             ports,
             grid: None,
             screen,
+            notices,
         }
     }
 
@@ -82,6 +86,16 @@ impl eframe::App for App {
         }
         if let Some(camera) = self.search.take_picked() {
             self.credentials.begin_add(camera);
+        }
+        if !self.notices.messages().is_empty() {
+            egui::TopBottomPanel::top("notices").show(ctx, |ui| {
+                for message in self.notices.messages() {
+                    ui.colored_label(egui::Color32::from_rgb(200, 120, 0), message);
+                }
+                if ui.button("Entendido").clicked() {
+                    self.notices.dismiss();
+                }
+            });
         }
         if self.screen != Screen::Welcome {
             egui::TopBottomPanel::top("navigation").show(ctx, |ui| {

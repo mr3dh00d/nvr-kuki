@@ -52,9 +52,10 @@ trait Rng   { fn next_u64(&mut self) -> u64; }   // UUID de MessageID, nonce y j
 | Caso de uso | Cubre |
 |---|---|
 | `discover_cameras(transport, saved) -> Vec<DiscoveredCamera>` | US1, FR-001 a FR-004 |
-| `add_camera(discovered, credentials, soap, protector, storage)` | US2, FR-005 a FR-008 |
-| `update_credentials`, `rename_camera`, `remove_camera` | FR-009 |
-| `CameraSession::run(source, decoder, clock, rng, sink)` (máquina de estados + reintentos) | US3, FR-011 a FR-013 |
+| `Store::add_camera(discovered, credentials, &Env)` con `Env { soap, clock, rng, protector, storage }` | US2, FR-005 a FR-008 |
+| `Store::update_credentials`, `Store::rename_camera`, `Store::remove_camera` | FR-009 |
+| `initial_screen(&Store)` | FR-015 |
+| `CameraSession::new(&SavedCamera)`, `step(&mut SessionEnv)`, `status()`, `set_zoomed(bool)`, `run(env, until)` (máquina de estados + reintentos; cada `step` espera como máximo 500 ms para poder cancelar el hilo) | US3, FR-011 a FR-014 |
 | `grid_for(count, w, h)` | FR-010 |
 | `load_store(storage, protector)` (incluye archivo dañado y descifrado fallido) | US4, spec casos límite |
 

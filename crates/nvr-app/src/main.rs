@@ -2,14 +2,14 @@
 
 mod app;
 mod frames;
+mod notices;
 mod screens;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use nvr_domain::camera::{Credentials, RtspUri};
-use nvr_domain::ports::{Clock, Rng, StreamError, VideoSource, VideoStream};
+use nvr_domain::ports::{Clock, Rng};
 #[cfg(not(windows))]
 use nvr_domain::ports::{SecretError, SecretProtector};
 use nvr_domain::store::load_store;
@@ -17,8 +17,10 @@ use nvr_infra::fs::FsConfigStorage;
 use nvr_infra::h264::OpenH264Decoder;
 use nvr_infra::http::HttpSoapTransport;
 use nvr_infra::logging::FileLogger;
+use nvr_infra::rtsp::RetinaVideoSource;
 use nvr_infra::udp::{local_lan_interfaces, UdpDiscoveryTransport};
 
+use crate::notices::Notices;
 use crate::screens::credentials::{CredentialsScreen, Services};
 use crate::screens::grid::{PortsFactory, SessionPorts};
 use crate::screens::search::SearchScreen;
@@ -28,7 +30,12 @@ fn main() -> eframe::Result<()> {
     let _ = FileLogger::init(config_dir.join("logs"));
     let storage = FsConfigStorage::new(config_dir.join("cameras.json"));
     let protector = make_protector();
-    let store = Arc::new(Mutex::new(load_store(&storage, &protector).store));
+    let loaded = load_store(&storage, &protector);
+    for warning in &loaded.warnings {
+        log::warn!("al cargar la configuración: {warning:?}");
+    }
+    let notices = Notices::from_warnings(&loaded.warnings);
+    let store = Arc::new(Mutex::new(loaded.store));
     let services = Arc::new(Services {
         soap: Box::new(HttpSoapTransport::new()),
         clock: Box::new(SystemClock),
@@ -43,8 +50,9 @@ fn main() -> eframe::Result<()> {
             Box::new(SystemRng(clock_seed())),
         )
     }));
-    let ports: PortsFactory = Arc::new(|| SessionPorts {
-        source: Box::new(UnwiredVideoSource),
+    let video = RetinaVideoSource::new();
+    let ports: PortsFactory = Arc::new(move || SessionPorts {
+        source: Box::new(video.clone()),
         decoder: Box::new(OpenH264Decoder::new().expect("OpenH264 no está disponible")),
         clock: Box::new(SystemClock),
         rng: Box::new(SystemRng(clock_seed())),
@@ -53,22 +61,16 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "nvr-kuki",
         options,
-        Box::new(|_cc| Ok(Box::new(app::App::new(search, credentials, store, ports)))),
+        Box::new(|_cc| {
+            Ok(Box::new(app::App::new(
+                search,
+                credentials,
+                store,
+                ports,
+                notices,
+            )))
+        }),
     )
-}
-
-/// Pendiente de U96 (`RetinaVideoSource`, T066): necesita `futures` como dependencia directa de
-/// `nvr-infra` para leer el flujo de `retina`. Mientras tanto toda cámara queda "Sin señal".
-struct UnwiredVideoSource;
-
-impl VideoSource for UnwiredVideoSource {
-    fn open(
-        &self,
-        _uri: &RtspUri,
-        _creds: &Credentials,
-    ) -> Result<Box<dyn VideoStream>, StreamError> {
-        Err(StreamError::Unreachable)
-    }
 }
 
 fn clock_seed() -> u64 {

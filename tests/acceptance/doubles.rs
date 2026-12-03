@@ -1,6 +1,7 @@
 //! Dobles en memoria de los puertos del dominio (solo límites externos).
 #![allow(dead_code)]
 
+use md5::Digest as _;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
@@ -56,7 +57,13 @@ pub struct FakeSoap {
 }
 
 impl SoapTransport for FakeSoap {
-    fn post(&self, url: &str, body: &str, _timeout: Duration) -> Result<HttpResponse, NetError> {
+    fn post(
+        &self,
+        url: &str,
+        body: &str,
+        _auth: Option<&str>,
+        _timeout: Duration,
+    ) -> Result<HttpResponse, NetError> {
         self.requests
             .borrow_mut()
             .push((url.to_string(), body.to_string()));
@@ -284,7 +291,14 @@ pub struct FakeCamera {
     pub password: String,
     pub h265_only: bool,
     pub requests: RefCell<Vec<String>>,
+    /// Exige además HTTP Digest (RFC 2617, MD5, `qop=auth`) en toda solicitud salvo la hora.
+    pub http_digest: bool,
+    /// Cabecera `Authorization` de cada solicitud, en el mismo orden que `requests`.
+    pub authorizations: RefCell<Vec<Option<String>>>,
 }
+
+const DIGEST_REALM: &str = "FakeCam";
+const DIGEST_NONCE: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a0";
 
 impl FakeCamera {
     pub fn new(username: &str, password: &str) -> Self {
@@ -293,7 +307,49 @@ impl FakeCamera {
             password: password.to_string(),
             h265_only: false,
             requests: RefCell::new(Vec::new()),
+            http_digest: false,
+            authorizations: RefCell::new(Vec::new()),
         }
+    }
+
+    pub fn with_http_digest(mut self) -> Self {
+        self.http_digest = true;
+        self
+    }
+
+    /// Verifica la respuesta Digest recalculando el MD5 aparte, sin código de producción.
+    fn digest_is_valid(&self, authorization: Option<&str>) -> bool {
+        let Some(fields) = authorization.and_then(|h| h.strip_prefix("Digest ")) else {
+            return false;
+        };
+        let field = |name: &str| {
+            fields.split(", ").find_map(|pair| {
+                let (key, value) = pair.split_once('=')?;
+                (key.trim() == name).then(|| value.trim_matches('"').to_string())
+            })
+        };
+        let (Some(user), Some(realm), Some(nonce), Some(uri), Some(response)) = (
+            field("username"),
+            field("realm"),
+            field("nonce"),
+            field("uri"),
+            field("response"),
+        ) else {
+            return false;
+        };
+        let (Some(nc), Some(cnonce), Some(qop)) = (field("nc"), field("cnonce"), field("qop"))
+        else {
+            return false;
+        };
+        let md5 = |text: String| format!("{:x}", md5::Md5::digest(text.as_bytes()));
+        let ha1 = md5(format!("{}:{realm}:{}", self.username, self.password));
+        let ha2 = md5(format!("POST:{uri}"));
+        let expected = md5(format!("{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}"));
+        user == self.username
+            && realm == DIGEST_REALM
+            && nonce == DIGEST_NONCE
+            && qop == "auth"
+            && response == expected
     }
 
     fn authorized(&self, body: &str) -> bool {
@@ -330,21 +386,50 @@ pub fn wsse_token(body: &str) -> Option<WsseToken> {
 }
 
 impl SoapTransport for FakeCamera {
-    fn post(&self, _url: &str, body: &str, _timeout: Duration) -> Result<HttpResponse, NetError> {
+    fn post(
+        &self,
+        _url: &str,
+        body: &str,
+        auth: Option<&str>,
+        _timeout: Duration,
+    ) -> Result<HttpResponse, NetError> {
         self.requests.borrow_mut().push(body.to_string());
+        self.authorizations
+            .borrow_mut()
+            .push(auth.map(str::to_string));
         let ok = |xml: &str| {
             Ok(HttpResponse {
                 status: 200,
                 body: xml.to_string(),
+                www_authenticate: None,
             })
         };
         if body.contains("GetSystemDateAndTime") {
             return ok(SYSTEM_DATE_AND_TIME);
         }
+        if self.http_digest && !self.digest_is_valid(auth) {
+            return Ok(HttpResponse {
+                status: 401,
+                body: String::new(),
+                www_authenticate: Some(format!(
+                    r#"Digest realm="{DIGEST_REALM}", qop="auth", nonce="{DIGEST_NONCE}""#
+                )),
+            });
+        }
+        if self.http_digest && !self.digest_is_valid(auth) {
+            return Ok(HttpResponse {
+                status: 401,
+                body: String::new(),
+                www_authenticate: Some(format!(
+                    r#"Digest realm="{DIGEST_REALM}", qop="auth", nonce="{DIGEST_NONCE}""#
+                )),
+            });
+        }
         if !self.authorized(body) {
             return Ok(HttpResponse {
                 status: 401,
                 body: String::new(),
+                www_authenticate: None,
             });
         }
         if body.contains("GetDeviceInformation") {

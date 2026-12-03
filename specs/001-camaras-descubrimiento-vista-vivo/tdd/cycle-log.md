@@ -1688,3 +1688,65 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - red: n/a (refactor de ubicacion, sin cambio de comportamiento); suite verde antes y despues.
 - refactor: mover constantes
 - commit: none (lead commits after review)
+
+## Cycle 195: U156 (T126) respuesta HTTP Digest
+
+- test: `onvif::tests::http_digest_response_matches_the_rfc_2617_vector_and_hides_the_password` (vector "Mufasa" de RFC 2617)
+- red: `onvif.rs:394:18: called Option::unwrap() on a None value` (con `http_digest_authorization` como stub que devuelve `None`)
+- green: `http_digest_authorization` con `http-auth` (`DigestClient`, solo desafios `Digest`; cnonce inyectado). Dependencia directa de nvr-domain (solo la arista en Cargo.lock; `--locked` ok).
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 196: U161 (T127) transporte con `Authorization` y `WWW-Authenticate`
+
+- test: `soap_http::http_transport_sends_the_authorization_header_and_returns_the_www_authenticate_of_a_401`, `soap_http::http_transport_sends_no_authorization_header_when_none_is_given`
+- red (error de compilacion, cambio de firma del puerto): `soap_http.rs:108:10: error[E0061]: this method takes 3 arguments but 4 arguments were supplied` y `soap_http.rs:112:25: error[E0609]: no field www_authenticate on type HttpResponse`
+- green: `SoapTransport::post(.., authorization: Option<&str>, ..)`, `HttpResponse.www_authenticate`, `HttpSoapTransport` envia la cabecera y lee la respuesta. Actualizados los sitios de llamada/implementaciones existentes a la nueva firma (sin tocar aserciones): `soap_http.rs` (3 llamadas, `None`), `privacy.rs`, `doubles.rs`, `store.rs`, `onvif.rs`, `screens/credentials.rs` (literales `HttpResponse` con `www_authenticate: None`).
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 197: U157 (T128) reintento unico con Digest
+
+- test: `onvif::tests::a_401_with_a_digest_challenge_is_retried_once_with_authorization_and_accepted`
+- red: `onvif.rs:970:52: called Result::unwrap() on an Err value: CredentialsRejected`
+- green: `post_with_digest` + `request_target` en `inspect_camera` para las llamadas autenticadas.
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 198: U158 (T128) segundo 401 -> rechazo con exactamente dos solicitudes
+
+- test: `onvif::tests::if_the_retry_with_digest_is_also_a_401_the_camera_is_rejected_after_exactly_two_requests`
+- red: `onvif.rs:998:9: assertion left == right failed left: ["GetSystemDateAndTime", "GetDeviceInformation"]` (sin reintento aun)
+- green: cubierto por el cambio del ciclo 197 (ciclo con el test escrito antes de la implementacion).
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 199: U159 (T128) 401 sin desafio o solo Basic, sin reintento
+
+- test: `onvif::tests::a_401_without_a_challenge_or_with_only_basic_is_rejected_without_retry`
+- red: el test pasaba antes de implementar (guarda de comportamiento previo). Retro-rojo: ver mutacion de `onvif.rs` en el ciclo 201 (0 MISSED, incluye los mutantes de `post_with_digest` y `http_digest_authorization`).
+- green: n/a
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 200: U160 (T128) 401 en GetSystemDateAndTime no impide seguir
+
+- test: `onvif::tests::a_401_on_the_time_request_does_not_stop_the_inspection`
+- red: `onvif.rs:1025:9: Err(CredentialsRejected)` (sin Digest no se aceptaba la camara de la prueba)
+- green: cubierto por el ciclo 197. Retro-rojo del requisito "la hora no se reintenta" (mutante: la hora pasa por `post_with_digest`): `onvif.rs:1069:9: la hora no se reintenta: [("GetSystemDateAndTime", None), ("GetSystemDateAndTime", Some("Digest ...`
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 201: A38 (T129) camara que exige HTTP Digest
+
+- test: `us2_credentials::a_camera_that_demands_http_digest_is_added_with_the_right_password_and_never_leaks_it`, `us2_credentials::a_camera_that_demands_http_digest_rejects_a_wrong_password_with_the_usual_message`; `FakeCamera::with_http_digest` verifica la respuesta con MD5 (`md-5`, dev-dependency de nvr-tests) calculado aparte.
+- red (retroactivo, la produccion ya estaba en verde por T128; mutante: `Some(header) => interpret_response(reply)` en `post_with_digest`): `us2_credentials.rs:135:5: assertion left == right failed left: Err(Camera(CredentialsRejected))`
+- green: mutante revertido; test en verde.
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 202: T130 mutacion de `onvif.rs`
+
+- `cargo mutants -p nvr-domain --file crates/nvr-domain/src/onvif.rs`: 162 mutantes, 157 caught, 5 unviable, 0 missed, 0 timeout. No hizo falta ningun test nuevo.
+- suite `cargo test --locked --workspace` en verde (118 dominio, 39 aceptacion, 17 integracion); lint limpio.
+- commit: none (lead commits after review)

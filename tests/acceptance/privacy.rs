@@ -16,6 +16,7 @@ fn the_http_transport_refuses_a_destination_outside_the_lan_before_connecting() 
     let result = HttpSoapTransport::new().post(
         &format!("http://{PUBLIC_HOST}/onvif/device_service"),
         "<s:Envelope/>",
+        None,
         Duration::from_millis(300),
     );
 

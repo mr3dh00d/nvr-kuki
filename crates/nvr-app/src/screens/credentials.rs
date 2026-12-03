@@ -355,7 +355,13 @@ mod tests {
 
     struct DownSoap;
     impl SoapTransport for DownSoap {
-        fn post(&self, _: &str, _: &str, _: Duration) -> Result<HttpResponse, NetError> {
+        fn post(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+            _: Duration,
+        ) -> Result<HttpResponse, NetError> {
             Err(NetError::Unreachable)
         }
     }

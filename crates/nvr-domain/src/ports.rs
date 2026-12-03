@@ -18,6 +18,8 @@ pub struct RawReply {
 pub struct HttpResponse {
     pub status: u16,
     pub body: String,
+    /// Cabecera `WWW-Authenticate` de la respuesta, si vino (desafío HTTP Digest).
+    pub www_authenticate: Option<String>,
 }
 
 /// Unidad de acceso H.264 sin decodificar.
@@ -77,7 +79,14 @@ pub trait DiscoveryTransport {
 
 /// Cliente HTTP para SOAP.
 pub trait SoapTransport {
-    fn post(&self, url: &str, body: &str, timeout: Duration) -> Result<HttpResponse, NetError>;
+    /// `authorization`: valor de la cabecera `Authorization` (HTTP Digest), si el dominio ya recibió un desafío.
+    fn post(
+        &self,
+        url: &str,
+        body: &str,
+        authorization: Option<&str>,
+        timeout: Duration,
+    ) -> Result<HttpResponse, NetError>;
 }
 
 /// Transmisión de video de una cámara (RTSP).

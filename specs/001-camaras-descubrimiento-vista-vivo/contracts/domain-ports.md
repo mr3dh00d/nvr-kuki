@@ -14,7 +14,10 @@ trait DiscoveryTransport {
 
 /// Cliente HTTP para SOAP.
 trait SoapTransport {
-    fn post(&self, url: &Url, body: &str, timeout: Duration) -> Result<HttpResponse, NetError>;
+    /// `authorization`: valor de la cabecera `Authorization` (HTTP Digest), si el dominio ya recibió un desafío.
+    /// `HttpResponse.www_authenticate`: la cabecera `WWW-Authenticate` de la respuesta, si vino.
+    fn post(&self, url: &Url, body: &str, authorization: Option<&str>, timeout: Duration)
+        -> Result<HttpResponse, NetError>;
 }
 
 /// Transmisión de video de una cámara (RTSP). Entrega unidades de acceso H.264.

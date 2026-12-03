@@ -570,7 +570,13 @@ mod tests {
     struct NoSoap;
 
     impl SoapTransport for NoSoap {
-        fn post(&self, _: &str, _: &str, _: Duration) -> Result<HttpResponse, NetError> {
+        fn post(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+            _: Duration,
+        ) -> Result<HttpResponse, NetError> {
             Err(NetError::Unreachable)
         }
     }
@@ -721,7 +727,13 @@ mod tests {
     }
 
     impl SoapTransport for OkCamera {
-        fn post(&self, url: &str, body: &str, _: Duration) -> Result<HttpResponse, NetError> {
+        fn post(
+            &self,
+            url: &str,
+            body: &str,
+            _: Option<&str>,
+            _: Duration,
+        ) -> Result<HttpResponse, NetError> {
             self.requests.borrow_mut().push(format!("{url} {body}"));
             let status = if self.reject && !body.contains("GetSystemDateAndTime") {
                 401
@@ -740,6 +752,7 @@ mod tests {
             Ok(HttpResponse {
                 status,
                 body: xml.to_string(),
+                www_authenticate: None,
             })
         }
     }

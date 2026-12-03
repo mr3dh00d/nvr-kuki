@@ -1524,6 +1524,7 @@ name = "nvr-domain"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "http-auth",
  "quick-xml 0.36.2",
  "serde",
  "serde_json",
@@ -1549,6 +1550,7 @@ dependencies = [
 name = "nvr-tests"
 version = "0.0.0"
 dependencies = [
+ "md-5",
  "nvr-domain",
  "nvr-infra",
 ]

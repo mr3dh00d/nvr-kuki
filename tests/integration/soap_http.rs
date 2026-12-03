@@ -53,7 +53,9 @@ fn http_transport_returns_the_401_status_of_the_fake_server() {
             .unwrap();
     });
 
-    let response = HttpSoapTransport::new().post(&url, BODY, TIMEOUT).unwrap();
+    let response = HttpSoapTransport::new()
+        .post(&url, BODY, None, TIMEOUT)
+        .unwrap();
 
     assert_eq!(response.status, 401);
     let request = server.join().unwrap();
@@ -72,7 +74,9 @@ fn http_transport_returns_status_and_body_of_a_valid_response() {
             .unwrap();
     });
 
-    let response = HttpSoapTransport::new().post(&url, BODY, TIMEOUT).unwrap();
+    let response = HttpSoapTransport::new()
+        .post(&url, BODY, None, TIMEOUT)
+        .unwrap();
 
     assert_eq!((response.status, response.body.as_str()), (200, REPLY));
     server.join().unwrap();
@@ -83,7 +87,7 @@ fn http_transport_times_out_when_the_server_does_not_answer() {
     let (url, server) = spawn_server(|_stream| thread::sleep(Duration::from_millis(1500)));
     let started = Instant::now();
 
-    let result = HttpSoapTransport::new().post(&url, BODY, TIMEOUT);
+    let result = HttpSoapTransport::new().post(&url, BODY, None, TIMEOUT);
 
     assert_eq!(result, Err(NetError::Unreachable));
     assert!(
@@ -92,4 +96,44 @@ fn http_transport_times_out_when_the_server_does_not_answer() {
         started.elapsed()
     );
     server.join().unwrap();
+}
+
+#[test]
+fn http_transport_sends_the_authorization_header_and_returns_the_www_authenticate_of_a_401() {
+    const CHALLENGE: &str = r#"Digest realm="cam", nonce="abc123", qop="auth""#;
+    let (url, server) = spawn_server(|stream| {
+        let reply = format!(
+            "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: {CHALLENGE}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(reply.as_bytes()).unwrap();
+    });
+
+    let response = HttpSoapTransport::new()
+        .post(&url, BODY, Some(r#"Digest username="admin""#), TIMEOUT)
+        .unwrap();
+
+    assert_eq!(response.status, 401);
+    assert_eq!(response.www_authenticate.as_deref(), Some(CHALLENGE));
+    let request = server.join().unwrap().to_ascii_lowercase();
+    assert!(
+        request.contains("authorization: digest username=\"admin\""),
+        "{request}"
+    );
+}
+
+#[test]
+fn http_transport_sends_no_authorization_header_when_none_is_given() {
+    let (url, server) = spawn_server(|stream| {
+        stream
+            .write_all(http_reply("200 OK", "<a/>").as_bytes())
+            .unwrap();
+    });
+
+    let response = HttpSoapTransport::new()
+        .post(&url, BODY, None, TIMEOUT)
+        .unwrap();
+
+    assert_eq!(response.www_authenticate, None);
+    let request = server.join().unwrap().to_ascii_lowercase();
+    assert!(!request.contains("authorization"), "{request}");
 }

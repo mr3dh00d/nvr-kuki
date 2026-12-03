@@ -69,14 +69,14 @@ pub fn inspect_camera(
     service_url: &str,
     creds: &Credentials,
 ) -> Result<StreamSelection, CameraError> {
-    let call = |url: &str, body: &str| interpret_response(soap.post(url, body, CALL_TIMEOUT));
-    let offset = call(service_url, &envelope("", "<tds:GetSystemDateAndTime/>"))
+    let time_request = envelope("", "<tds:GetSystemDateAndTime/>");
+    let offset = interpret_response(soap.post(service_url, &time_request, None, CALL_TIMEOUT))
         .and_then(|xml| clock_offset(&xml, clock.unix_secs()))
         .unwrap_or(0);
     let mut authenticated = |url: &str, body: &str| {
         let created = created_at(clock.unix_secs(), offset);
         let header = security_header(creds, &new_nonce(rng), &created);
-        call(url, &envelope(&header, body))
+        post_with_digest(soap, rng, creds, url, &envelope(&header, body))
     };
     parse_device_info(&authenticated(service_url, "<tds:GetDeviceInformation/>")?)?;
     let capabilities = authenticated(
@@ -109,6 +109,38 @@ pub fn inspect_camera(
         full_uri,
         codec: Codec::H264,
     })
+}
+
+/// POST SOAP; ante un 401 con desafío `Digest` se repite una sola vez con `Authorization: Digest`.
+fn post_with_digest(
+    soap: &dyn SoapTransport,
+    rng: &mut dyn Rng,
+    creds: &Credentials,
+    url: &str,
+    body: &str,
+) -> Result<String, CameraError> {
+    let reply = soap.post(url, body, None, CALL_TIMEOUT);
+    let authorization = match &reply {
+        Ok(HttpResponse {
+            status: 401,
+            www_authenticate: Some(challenge),
+            ..
+        }) => {
+            let cnonce = format!("{:016x}", rng.next_u64());
+            http_digest_authorization(challenge, creds, "POST", request_target(url), &cnonce)
+        }
+        _ => None,
+    };
+    match authorization {
+        Some(header) => interpret_response(soap.post(url, body, Some(&header), CALL_TIMEOUT)),
+        None => interpret_response(reply),
+    }
+}
+
+/// Ruta y consulta de una URL (el `uri` del Digest): `http://host:80/a/b?c` -> `/a/b?c`.
+fn request_target(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.find('/').map_or("/", |start| &rest[start..])
 }
 
 /// `XAddr` del servicio Media en `GetCapabilitiesResponse` (el `XAddr` dentro de `Media`).
@@ -353,6 +385,34 @@ pub fn password_digest(nonce_b64: &str, created: &str, password: &str) -> String
     STANDARD.encode(hasher.finalize())
 }
 
+/// Cabecera `Authorization: Digest` (RFC 2617/7616) para el desafío `WWW-Authenticate` recibido.
+/// `None` si el desafío no incluye `Digest` (HTTP Basic no se usa: enviaría la contraseña en claro).
+pub fn http_digest_authorization(
+    www_authenticate: &str,
+    creds: &Credentials,
+    method: &str,
+    uri: &str,
+    cnonce: &str,
+) -> Option<String> {
+    let challenges = http_auth::parse_challenges(www_authenticate).ok()?;
+    let challenge = challenges
+        .iter()
+        .find(|c| c.scheme.eq_ignore_ascii_case("digest"))?;
+    let mut client = http_auth::DigestClient::try_from(challenge).ok()?;
+    client
+        .respond_with_testing_cnonce(
+            &http_auth::PasswordParams {
+                username: creds.username(),
+                password: creds.password().expose(),
+                uri,
+                method,
+                body: None,
+            },
+            cnonce,
+        )
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,6 +430,25 @@ mod tests {
 
     /// 2024-03-09T14:30:00Z.
     const LOCAL_UNIX: i64 = 1_709_994_600;
+
+    /// Vector de RFC 2617 sección 3.5 ("Mufasa", `qop=auth`).
+    #[test]
+    fn http_digest_response_matches_the_rfc_2617_vector_and_hides_the_password() {
+        let challenge = r#"Digest realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41""#;
+        let creds = Credentials::new("Mufasa", "Circle Of Life").unwrap();
+
+        let header =
+            http_digest_authorization(challenge, &creds, "GET", "/dir/index.html", "0a4f113b")
+                .unwrap();
+
+        assert!(header.starts_with("Digest "), "{header}");
+        assert!(
+            header.contains(r#"response="6629fae49393a05397450978507c4ef1""#),
+            "{header}"
+        );
+        assert!(header.contains(r#"username="Mufasa""#), "{header}");
+        assert!(!header.contains("Circle"), "{header}");
+    }
 
     #[test]
     fn created_is_the_local_time_plus_the_camera_offset_in_utc() {
@@ -414,6 +493,7 @@ mod tests {
         Ok(HttpResponse {
             status,
             body: body.to_string(),
+            www_authenticate: None,
         })
     }
 
@@ -565,6 +645,7 @@ mod tests {
             &self,
             _url: &str,
             body: &str,
+            _auth: Option<&str>,
             _timeout: Duration,
         ) -> Result<HttpResponse, NetError> {
             self.requests.borrow_mut().push(body.to_string());
@@ -589,6 +670,7 @@ mod tests {
             Ok(HttpResponse {
                 status: 200,
                 body: xml,
+                www_authenticate: None,
             })
         }
     }
@@ -766,7 +848,13 @@ mod tests {
     }
 
     impl SoapTransport for CapabilitiesCamera {
-        fn post(&self, url: &str, body: &str, timeout: Duration) -> Result<HttpResponse, NetError> {
+        fn post(
+            &self,
+            url: &str,
+            body: &str,
+            auth: Option<&str>,
+            timeout: Duration,
+        ) -> Result<HttpResponse, NetError> {
             self.calls
                 .borrow_mut()
                 .push((url.to_string(), body.to_string()));
@@ -774,9 +862,10 @@ mod tests {
                 return Ok(HttpResponse {
                     status: 200,
                     body: capabilities_xml(self.media_xaddr.as_deref()),
+                    www_authenticate: None,
                 });
             }
-            self.inner.post(url, body, timeout)
+            self.inner.post(url, body, auth, timeout)
         }
     }
 
@@ -829,5 +918,161 @@ mod tests {
         .unwrap();
         assert_eq!(selection.grid.token, "wide");
         assert_eq!(selection.full.token, "box");
+    }
+
+    const DIGEST_CHALLENGE: &str = r#"Digest realm="cam", nonce="n0nce", qop="auth""#;
+
+    /// Cámara que exige HTTP Digest: responde 401 con `challenge` a toda solicitud autenticada sin
+    /// `Authorization: Digest`; si `accepts_digest`, atiende las que lo traen. Registra (operación, cabecera).
+    struct ChallengingCamera {
+        inner: ScriptedCamera,
+        challenge: Option<&'static str>,
+        accepts_digest: bool,
+        date_is_401: bool,
+        calls: RefCell<Vec<(String, Option<String>)>>,
+    }
+
+    impl ChallengingCamera {
+        fn new(challenge: Option<&'static str>, accepts_digest: bool) -> Self {
+            ChallengingCamera {
+                inner: ScriptedCamera {
+                    requests: RefCell::new(Vec::new()),
+                },
+                challenge,
+                accepts_digest,
+                date_is_401: false,
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn rejection(&self) -> Result<HttpResponse, NetError> {
+            Ok(HttpResponse {
+                status: 401,
+                body: String::new(),
+                www_authenticate: self.challenge.map(str::to_string),
+            })
+        }
+    }
+
+    impl SoapTransport for ChallengingCamera {
+        fn post(
+            &self,
+            url: &str,
+            body: &str,
+            auth: Option<&str>,
+            timeout: Duration,
+        ) -> Result<HttpResponse, NetError> {
+            let operation = body
+                .split("<tds:")
+                .chain(body.split("<trt:"))
+                .nth(1)
+                .and_then(|r| r.split(['/', '>', ' ']).next())
+                .unwrap_or("")
+                .to_string();
+            self.calls
+                .borrow_mut()
+                .push((operation, auth.map(str::to_string)));
+            if body.contains("GetSystemDateAndTime") {
+                return if self.date_is_401 {
+                    self.rejection()
+                } else {
+                    self.inner.post(url, body, auth, timeout)
+                };
+            }
+            match auth {
+                Some(header) if self.accepts_digest && header.starts_with("Digest ") => {
+                    self.inner.post(url, body, auth, timeout)
+                }
+                _ => self.rejection(),
+            }
+        }
+    }
+
+    fn inspect_challenging(camera: &ChallengingCamera) -> Result<StreamSelection, CameraError> {
+        let creds = Credentials::new("admin", "clave").unwrap();
+        inspect_camera(camera, &TestClock, &mut CountingRng(0), DEVICE_URL, &creds)
+    }
+
+    #[test]
+    fn a_401_with_a_digest_challenge_is_retried_once_with_authorization_and_accepted() {
+        let camera = ChallengingCamera::new(Some(DIGEST_CHALLENGE), true);
+
+        let streams = inspect_challenging(&camera).unwrap();
+
+        assert_eq!(streams.full_uri.as_str(), "rtsp://192.168.1.64:554/main");
+        let calls = camera.calls.borrow();
+        let first_info: Vec<_> = calls
+            .iter()
+            .filter(|(op, _)| op == "GetDeviceInformation")
+            .collect();
+        assert_eq!(first_info.len(), 2, "{calls:?}");
+        assert_eq!(first_info[0].1, None);
+        let header = first_info[1].1.as_deref().unwrap();
+        assert!(header.starts_with("Digest "), "{header}");
+        assert!(header.contains(r#"username="admin""#), "{header}");
+        assert!(
+            header.contains(r#"uri="/onvif/device_service""#),
+            "{header}"
+        );
+        assert!(!header.contains("clave"), "{header}");
+        let retried = camera.inner.requests.borrow();
+        assert!(retried.iter().skip(1).all(|b| b.contains("PasswordDigest")));
+    }
+
+    #[test]
+    fn if_the_retry_with_digest_is_also_a_401_the_camera_is_rejected_after_exactly_two_requests() {
+        let camera = ChallengingCamera::new(Some(DIGEST_CHALLENGE), false);
+
+        let result = inspect_challenging(&camera);
+
+        assert_eq!(result, Err(CameraError::CredentialsRejected));
+        let calls = camera.calls.borrow();
+        let ops: Vec<&str> = calls.iter().map(|(op, _)| op.as_str()).collect();
+        assert_eq!(
+            ops,
+            [
+                "GetSystemDateAndTime",
+                "GetDeviceInformation",
+                "GetDeviceInformation"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_401_without_a_challenge_or_with_only_basic_is_rejected_without_retry() {
+        for challenge in [None, Some(r#"Basic realm="cam""#)] {
+            let camera = ChallengingCamera::new(challenge, true);
+
+            let result = inspect_challenging(&camera);
+
+            assert_eq!(
+                result,
+                Err(CameraError::CredentialsRejected),
+                "{challenge:?}"
+            );
+            let calls = camera.calls.borrow();
+            assert_eq!(calls.len(), 2, "{challenge:?} {calls:?}");
+            assert!(calls.iter().all(|(_, auth)| auth.is_none()), "{calls:?}");
+        }
+    }
+
+    #[test]
+    fn a_401_on_the_time_request_does_not_stop_the_inspection() {
+        let mut camera = ChallengingCamera::new(Some(DIGEST_CHALLENGE), true);
+        camera.date_is_401 = true;
+
+        let streams = inspect_challenging(&camera);
+
+        assert!(streams.is_ok(), "{streams:?}");
+        let calls = camera.calls.borrow();
+        assert_eq!(calls[0], ("GetSystemDateAndTime".to_string(), None));
+        assert!(
+            calls
+                .iter()
+                .filter(|(op, _)| op == "GetSystemDateAndTime")
+                .count()
+                == 1,
+            "la hora no se reintenta: {calls:?}"
+        );
     }
 }

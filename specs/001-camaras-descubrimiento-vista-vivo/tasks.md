@@ -343,3 +343,14 @@ El valor mínimo útil exige las tres historias P1 juntas (encontrar → credenc
 - [x] T123 [N2] [N3] Corregir etiquetas de `tdd/test-list.md`: A37 y U129-U153 caracterizan código existente (cycle-log 152-157), pasar su tipo a `characterization` y estado `DONE (characterization)` o `DONE (test-after)`; actualizar `updated_at` al SHA vigente. Prueba: `grep -c "DONE (test-after)\|DONE (characterization)" tdd/test-list.md` cubre esas filas
 - [x] T124 [F8b] Probar la lógica de flujo que quedó en el dibujo: la condición del botón "Agregar" (`crates/nvr-app/src/screens/search.rs:187`, `can_add(camera) && ui.button(..)`) y el valor de retorno de `form_ui` al pulsar "Cancelar" (`credentials.rs:177`), extrayendo la decisión a funciones puras con test. Prueba: `cargo mutants -p nvr-app --file crates/nvr-app/src/screens/search.rs --file crates/nvr-app/src/screens/credentials.rs --output /tmp` sin `MISSED` en `:187` ni en `form_ui -> bool`
 - [x] T125 [N4] Sacar `ACTION_VERBS`/`JARGON` de la API pública de `nvr-domain` (`crates/nvr-domain/src/messages.rs:9-26`) a un módulo `#[cfg(any(test, feature = "test-support"))]` o al crate `nvr-tests`, y confirmar que el test de dominio no acepta más verbos que antes sin motivo (`Elimina`). Prueba: `docker compose run --rm dev cargo test --locked --workspace` y `docker compose run --rm lint` en verde
+
+## Phase 10: Autenticación HTTP Digest en ONVIF (hueco encontrado en revisión: muchas cámaras exigen HTTP Digest además de WS-Security)
+
+Contrato: `contracts/onvif-usage.md` §2 y `contracts/domain-ports.md` (`SoapTransport::post` con `authorization`, `HttpResponse.www_authenticate`).
+
+- [x] T126 [U156] Test y luego cálculo de la respuesta HTTP Digest en `crates/nvr-domain/src/onvif.rs` (con `http-auth`, ya en el árbol vía `retina`)
+- [x] T127 [U161] Test de integración y luego `SoapTransport::post` con `authorization` y `HttpResponse.www_authenticate` en `crates/nvr-domain/src/ports.rs` y `crates/nvr-infra/src/http.rs`
+- [x] T128 [U157] [U158] [U159] [U160] Tests y luego reintento único con Digest en `inspect_camera` (`crates/nvr-domain/src/onvif.rs`)
+- [x] T129 [US2] [A38] Test de aceptación con una cámara doble que exige HTTP Digest en `tests/acceptance/us2_credentials.rs` (el doble verifica el digest con MD5 calculado aparte, no con el código de producción)
+- [x] T130 Mutación de `onvif.rs` sin `MISSED` nuevos, suite y lint en verde
+

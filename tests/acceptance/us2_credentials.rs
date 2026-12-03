@@ -126,6 +126,40 @@ fn rejected_credentials_say_so_save_nothing_and_allow_a_retry() {
 }
 
 #[test]
+fn a_camera_that_demands_http_digest_is_added_with_the_right_password_and_never_leaks_it() {
+    let mut world = World::with_camera(FakeCamera::new(USER, PASSWORD).with_http_digest());
+    let mut store = Store::default();
+
+    let result = store.add_camera(&entrance(), creds(USER, PASSWORD), &mut world.env());
+
+    assert_eq!(result, Ok(()));
+    assert_eq!(store.cameras().len(), 1);
+    let sent = world.camera.authorizations.borrow();
+    assert!(sent.iter().flatten().count() > 0, "nunca se envio Digest");
+    assert!(sent
+        .iter()
+        .flatten()
+        .all(|h| h.starts_with("Digest ") && !h.contains(PASSWORD)));
+}
+
+#[test]
+fn a_camera_that_demands_http_digest_rejects_a_wrong_password_with_the_usual_message() {
+    let mut world = World::with_camera(FakeCamera::new(USER, PASSWORD).with_http_digest());
+    let mut store = Store::default();
+
+    let result = store.add_camera(&entrance(), creds(USER, "equivocada"), &mut world.env());
+
+    assert_eq!(
+        result,
+        Err(StoreError::Camera(CameraError::CredentialsRejected))
+    );
+    assert!(user_message(CameraError::CredentialsRejected)
+        .starts_with("Usuario o contraseña incorrectos"));
+    assert!(store.cameras().is_empty());
+    assert_eq!(world.file(), "");
+}
+
+#[test]
 fn a_reloaded_store_has_the_camera_with_usable_credentials() {
     let (world, _store) = saved_world();
 

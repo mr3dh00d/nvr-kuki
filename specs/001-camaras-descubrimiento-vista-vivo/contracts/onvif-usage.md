@@ -26,6 +26,12 @@ dominio y el servidor falso de las pruebas de integración.
 | 4 | Media | `GetStreamUri` | `UsernameToken` | URI RTSP por perfil (`RTP-Unicast`, `RTSP`) |
 
 - **UsernameToken**: `PasswordDigest = Base64(SHA1(Nonce + Created + Password))`, `Created` con el desfase del paso 1.
+- **HTTP Digest** (RFC 7616/2617): muchas cámaras (p. ej. Hikvision, Dahua) exigen autenticación HTTP además o en
+  lugar de WS-Security. Si una llamada responde HTTP 401 con un desafío `WWW-Authenticate: Digest`, se repite
+  **una sola vez** con la cabecera `Authorization: Digest` calculada con las credenciales del usuario (y el mismo
+  `UsernameToken`). Si el reintento vuelve a dar 401 → `CredentialsRejected`. Un 401 sin desafío Digest (o solo
+  `Basic`) → `CredentialsRejected` sin reintento: HTTP Basic no se usa porque enviaría la contraseña en claro.
+  `GetSystemDateAndTime` puede responder 401 en algunas cámaras: se continúa con desfase 0.
 - **Interpretación de errores** (mensajes de usuario en español, sin códigos técnicos):
 
 | Situación | Resultado de dominio |
@@ -36,7 +42,8 @@ dominio y el servidor falso de las pruebas de integración.
 | Sin perfiles H.264 | `NoCompatibleStream` → "La cámara no ofrece video en formato compatible" |
 
 - **Selección de perfiles**: `grid` = perfil H.264 de menor resolución; `full` = el de mayor. Perfiles sin H.264 se ignoran.
-- Las contraseñas **nunca** se incluyen en logs ni en mensajes de error; solo el digest viaja por la red.
+- Las contraseñas **nunca** se incluyen en logs ni en mensajes de error; solo los digests (UsernameToken y HTTP
+  Digest) viajan por la red.
 
 ## 3. Transmisión RTSP
 

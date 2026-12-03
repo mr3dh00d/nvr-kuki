@@ -4,9 +4,8 @@ use std::net::Ipv4Addr;
 
 use nvr_domain::camera::{Credentials, DeviceId, NameError};
 use nvr_domain::discovery::{DiscoveredCamera, DiscoveryOutcome};
-use nvr_domain::messages::{
-    discovery_message, store_message, user_message, warning_message, ACTION_VERBS, JARGON,
-};
+use nvr_domain::messages::vocabulary::{ACTION_VERBS, JARGON};
+use nvr_domain::messages::{discovery_message, store_message, user_message, warning_message};
 use nvr_domain::ports::CameraError;
 use nvr_domain::store::{
     initial_screen, load_store, Env, InitialScreen, Store, StoreError, StoreWarning,

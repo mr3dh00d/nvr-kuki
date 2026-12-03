@@ -122,30 +122,23 @@ mod tests {
         assert!(local_lan_interfaces_from(|| public).is_empty());
     }
 
-    /// Contra las interfaces reales: todo lo que se devuelve es privado y existe en el equipo, y si
-    /// el equipo tiene alguna direccion privada la lista no queda vacia (si no, la busqueda
-    /// terminaria siempre en "red no disponible").
+    /// Contra las interfaces reales, sin condiciones sobre el entorno: la lista devuelta es
+    /// exactamente las direcciones IPv4 privadas o de enlace local que `if_addrs` ve en el equipo
+    /// (vacia si no hay ninguna). Un enumerador que devolviera `vec![]` falla en cualquier equipo
+    /// que tenga una, y uno que inventara direcciones falla en todos.
     #[test]
-    fn the_real_enumeration_returns_the_private_addresses_of_this_machine() {
+    fn the_real_enumeration_returns_exactly_the_private_addresses_of_this_machine() {
         // Oraculo independiente del codigo bajo prueba: lee las interfaces con `if_addrs` directo.
-        let system: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+        let expected: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
             .unwrap()
             .iter()
             .filter_map(|interface| match interface.ip() {
-                IpAddr::V4(v4) => Some(v4),
-                IpAddr::V6(_) => None,
+                IpAddr::V4(v4) if v4.is_private() || v4.is_link_local() => Some(v4),
+                _ => None,
             })
             .collect();
 
-        let found = local_lan_interfaces();
-
-        for addr in &found {
-            assert!(addr.is_private() || addr.is_link_local(), "{addr}");
-            assert!(system.contains(addr), "{addr} no esta en el equipo");
-        }
-        if system.iter().any(|a| a.is_private() || a.is_link_local()) {
-            assert!(!found.is_empty(), "el equipo tiene una direccion privada");
-        }
+        assert_eq!(local_lan_interfaces(), expected);
     }
 
     #[test]

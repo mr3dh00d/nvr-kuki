@@ -68,6 +68,21 @@ enum Target {
     Rename(DeviceId),
 }
 
+/// Lo que el usuario hizo en el formulario durante un cuadro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FormEvent {
+    Stay,
+    Cancel,
+}
+
+/// El formulario sigue abierto salvo que se haya cancelado.
+fn keep_form(target: Target, event: FormEvent) -> Option<Target> {
+    match event {
+        FormEvent::Stay => Some(target),
+        FormEvent::Cancel => None,
+    }
+}
+
 /// Pantalla para agregar cámaras y administrar las guardadas.
 pub struct CredentialsScreen {
     services: Arc<Services>,
@@ -165,16 +180,16 @@ impl CredentialsScreen {
         }
         match self.target.take() {
             Some(target) => {
-                let keep = self.form_ui(ui, &target);
-                self.target = keep.then_some(target);
+                let event = self.form_ui(ui, &target);
+                self.target = keep_form(target, event);
             }
             None => self.saved_list_ui(ui),
         }
     }
 
-    /// Dibuja el formulario; devuelve `false` si el usuario lo cerró.
-    fn form_ui(&mut self, ui: &mut egui::Ui, target: &Target) -> bool {
-        let mut open = true;
+    /// Dibuja el formulario; informa si el usuario pulsó "Cancelar".
+    fn form_ui(&mut self, ui: &mut egui::Ui, target: &Target) -> FormEvent {
+        let mut event = FormEvent::Stay;
         match target {
             Target::Rename(id) => {
                 ui.heading("Cambiar nombre");
@@ -188,7 +203,7 @@ impl CredentialsScreen {
                         }));
                     }
                     if ui.button("Cancelar").clicked() {
-                        open = false;
+                        event = FormEvent::Cancel;
                     }
                 });
             }
@@ -215,12 +230,12 @@ impl CredentialsScreen {
                         self.submit(target);
                     }
                     if ui.button("Cancelar").clicked() {
-                        open = false;
+                        event = FormEvent::Cancel;
                     }
                 });
             }
         }
-        open
+        event
     }
 
     fn show_error(&self, ui: &mut egui::Ui) {
@@ -315,6 +330,22 @@ mod tests {
         form.toggle_password_visible();
         assert!(form.hide_password(), "tras Ocultar vuelve a estar oculto");
         assert_eq!(form.toggle_label(), "Mostrar");
+    }
+
+    #[test]
+    fn cancelling_closes_the_form_and_otherwise_it_stays_open_on_the_same_target() {
+        let id = DeviceId("urn:uuid:x".to_string());
+
+        assert!(keep_form(Target::Rename(id.clone()), FormEvent::Cancel).is_none());
+        assert!(keep_form(Target::Password(id.clone()), FormEvent::Cancel).is_none());
+        assert!(matches!(
+            keep_form(Target::Rename(id.clone()), FormEvent::Stay),
+            Some(Target::Rename(kept)) if kept == id
+        ));
+        assert!(matches!(
+            keep_form(Target::Password(id.clone()), FormEvent::Stay),
+            Some(Target::Password(kept)) if kept == id
+        ));
     }
 
     use std::sync::atomic::{AtomicBool, Ordering};

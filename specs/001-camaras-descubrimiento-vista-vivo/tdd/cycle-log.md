@@ -1632,3 +1632,59 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
 - refactor: none
 - commit: none (retroactive evidence, T116)
+
+## Cycle 188: retro-red A35 (T122, N2; el test se escribio despues del codigo)
+
+- test: `us2_credentials::the_seventeenth_camera_is_rejected`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single, sin errores de compilacion): con el cambio "el limite pasa de `>= MAX_CAMERAS` a `> MAX_CAMERAS`" (crates/nvr-domain/src/store.rs:255) -> `tests/acceptance/us2_credentials.rs`: 297:5: assertion `left == right` failed left: Ok(()) right: Err(LimitReached)
+- green: restaurado (con `git checkout -- <archivo>`), arbol limpio y test en verde.
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 189: retro-red A36 (T122, N2; el test se escribio despues del codigo)
+
+- test: `us2_credentials::renaming_with_an_invalid_name_is_rejected_and_changes_nothing`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single, sin errores de compilacion): con el cambio "rename_camera ignora el nombre recibido y usa uno valido fijo" (crates/nvr-domain/src/store.rs:318) -> `tests/acceptance/us2_credentials.rs`: 308:5: el renombrado invalido ya no da `InvalidName`
+- green: restaurado (con `git checkout -- <archivo>`), arbol limpio y test en verde.
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 190: retro-red U127 (T122, N2; el test se escribio despues del codigo)
+
+- test: `messages::tests::load_warnings_have_spanish_messages_with_a_suggested_action`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single, sin errores de compilacion): con el cambio "el aviso NewerVersion pierde su accion sugerida" (crates/nvr-domain/src/messages.rs) -> `crates/nvr-domain/src/messages.rs`: 245:13: `NewerVersion` sin accion sugerida
+- green: restaurado (con `git checkout -- <archivo>`), arbol limpio y test en verde.
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 191: T121 (N1) aserciones incondicionales en la enumeracion real
+
+- test: `udp::tests::the_real_enumeration_returns_exactly_the_private_addresses_of_this_machine` (reemplaza a `..._returns_the_private_addresses_of_this_machine`: sin `if` sobre el entorno, `assert_eq!` de `local_lan_interfaces()` contra el oraculo `if_addrs` filtrado a privadas/enlace local; en un equipo sin ninguna la igualdad con la lista vacia es una afirmacion real, no una omision)
+- red (mutante `system_addresses -> vec![]`): `udp.rs:143:9: assertion left == right failed left: [] right: [172.31.0.2]`
+- green: mutante revertido a mano (el archivo tenia cambios sin commit, no se uso `git checkout`); 4 tests de `udp` en verde.
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 192: U154 (T124, F8b) condicion del boton "Agregar"
+
+- test: `screens::search::tests::the_add_button_is_drawn_only_for_new_cameras_and_reports_the_click`
+- red (retroactivo, la decision se extrajo a `add_clicked` y se probo; mutante `&&` -> `||` en `add_clicked`): `search.rs:337:9: una camara guardada no ofrece Agregar`
+- green: mutante revertido; test en verde. Dibujo: `SearchScreen::ui` solo llama a `add_clicked(camera, || ui.button("Agregar").clicked())`.
+- refactor: extraer `add_clicked`
+- commit: none (lead commits after review)
+
+## Cycle 193: U155 (T124, F8b) Cancelar cierra el formulario
+
+- test: `screens::credentials::tests::cancelling_closes_the_form_and_otherwise_it_stays_open_on_the_same_target`
+- red (retroactivo; `form_ui` ahora devuelve `FormEvent` y la decision es `keep_form`; mutante `FormEvent::Cancel => Some(target)`): `credentials.rs:339:9: assertion failed: keep_form(Target::Rename(id.clone()), FormEvent::Cancel).is_none()`
+- green: mutante revertido; test en verde.
+- refactor: `form_ui -> bool` pasa a `-> FormEvent`; `ui` usa `keep_form`
+- commit: none (lead commits after review)
+
+## Cycle 194: T125 (N4) vocabulario de pruebas fuera de la API publica
+
+- test: `messages::tests::load_warnings_have_spanish_messages_with_a_suggested_action`, `messages::tests::*` y `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password` (mismas palabras: `JARGON` identico, 14 palabras; `ACTION_VERBS` sin el inerte `Elimina`, que ningun mensaje usa: mas estricto)
+- cambio: `ACTION_VERBS`/`JARGON` pasan a `messages::vocabulary`, compilado solo con `cfg(any(test, feature = "test-support"))`; `nvr-tests` activa `test-support` en su dev-dependency.
+- red: n/a (refactor de ubicacion, sin cambio de comportamiento); suite verde antes y despues.
+- refactor: mover constantes
+- commit: none (lead commits after review)

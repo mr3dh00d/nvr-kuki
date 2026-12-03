@@ -189,3 +189,16 @@ SC-003, SC-004, SC-008, FR-017 (quickstart T082).
 - 19 of the 30 retroactive reds were read, not re-executed (11 were re-executed). Test-first ordering within a phase commit
   is unknowable; the cycle log remains self-reported.
 - Performance/load beyond the fps-degradation logic; coverage (`coverage: null` in the profile, not substituted).
+
+## Anexo (líder, 2026-12-03): cierre de T121–T125
+
+Comprobación del líder, no una nueva auditoría independiente:
+
+- T121 (N1): el test de enumeración real ya no tiene condicional; compara contra `if_addrs` y falla con el mutante
+  `system_addresses -> vec![]`.
+- T122: A35, A36 y U127 tienen rojo retroactivo registrado (ciclos 188–194) y quedan `DONE (test-after)`.
+- T123–T125 cerrados. Suite 217/217, lint limpio, build release OK, `nvr-domain` 0 mutantes escapados.
+
+Con los dos bloqueantes cerrados, el veredicto que corresponde según los criterios de esta auditoría es
+**PASS_WITH_GAPS**. El hueco que impide PASS es T117 (DPAPI solo se ejecuta en Windows), junto con la validación
+manual en Windows de T001 y T082.

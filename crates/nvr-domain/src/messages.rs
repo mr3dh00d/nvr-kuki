@@ -4,27 +4,32 @@ use crate::discovery::DiscoveryOutcome;
 use crate::ports::CameraError;
 use crate::store::{StoreError, StoreWarning};
 
-/// Verbos con los que un mensaje sugiere qué hacer (FR-016). Los textos no los usan: son el
-/// vocabulario que comprueban las pruebas de este módulo y la aceptación de US4, en un solo lugar.
-pub const ACTION_VERBS: [&str; 5] = ["Revisa", "Verifica", "Prueba", "Intenta", "Elimina"];
+/// Vocabulario que comprueban las pruebas (dominio y aceptación de US4), en un solo lugar. No
+/// forma parte de la API de producción: solo existe en pruebas o con la característica `test-support`.
+#[cfg(any(test, feature = "test-support"))]
+pub mod vocabulary {
+    /// Verbos con los que un mensaje sugiere qué hacer (FR-016). Los textos no los usan: son el
+    /// vocabulario que comprueban las pruebas de este módulo y la aceptación de US4, en un solo lugar.
+    pub const ACTION_VERBS: [&str; 4] = ["Revisa", "Verifica", "Prueba", "Intenta"];
 
-/// Jerga técnica que ningún mensaje visible puede contener (FR-016); la comparten las mismas pruebas.
-pub const JARGON: [&str; 14] = [
-    "SOAP",
-    "XML",
-    "HTTP",
-    "RTSP",
-    "ONVIF",
-    "401",
-    "404",
-    "500",
-    "timeout",
-    "Exception",
-    "error",
-    "failed",
-    "unauthorized",
-    "null",
-];
+    /// Jerga técnica que ningún mensaje visible puede contener (FR-016); la comparten las mismas pruebas.
+    pub const JARGON: [&str; 14] = [
+        "SOAP",
+        "XML",
+        "HTTP",
+        "RTSP",
+        "ONVIF",
+        "401",
+        "404",
+        "500",
+        "timeout",
+        "Exception",
+        "error",
+        "failed",
+        "unauthorized",
+        "null",
+    ];
+}
 
 /// Mensaje para el resultado de una búsqueda, si necesita uno.
 pub fn discovery_message(outcome: &DiscoveryOutcome) -> Option<String> {
@@ -119,6 +124,7 @@ pub fn user_message(error: CameraError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::vocabulary::{ACTION_VERBS, JARGON};
     use super::*;
     use crate::camera::NameError;
 

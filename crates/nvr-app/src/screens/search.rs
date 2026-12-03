@@ -107,6 +107,11 @@ fn can_add(camera: &DiscoveredCamera) -> bool {
     !camera.already_saved
 }
 
+/// Botón "Agregar" de una fila: solo se dibuja si la cámara puede agregarse; devuelve si se pulsó.
+fn add_clicked(camera: &DiscoveredCamera, draw_button: impl FnOnce() -> bool) -> bool {
+    can_add(camera) && draw_button()
+}
+
 /// Transporte y aleatoriedad para una búsqueda nueva.
 pub type SearchEnv = (Box<dyn DiscoveryTransport + Send>, Box<dyn Rng + Send>);
 
@@ -184,7 +189,7 @@ impl SearchScreen {
                 for camera in cameras {
                     ui.horizontal(|ui| {
                         ui.label(camera_row_text(camera));
-                        if can_add(camera) && ui.button("Agregar").clicked() {
+                        if add_clicked(camera, || ui.button("Agregar").clicked()) {
                             self.picked = Some(camera.clone());
                         }
                     });
@@ -320,6 +325,20 @@ mod tests {
             service_url: "http://192.168.1.20/onvif/device_service".to_string(),
             already_saved,
         }
+    }
+
+    #[test]
+    fn the_add_button_is_drawn_only_for_new_cameras_and_reports_the_click() {
+        let mut drawn = false;
+        let saved_click = add_clicked(&camera(true), || {
+            drawn = true;
+            true
+        });
+        assert!(!saved_click, "una camara guardada no ofrece Agregar");
+        assert!(!drawn, "ni siquiera se dibuja el boton");
+
+        assert!(add_clicked(&camera(false), || true));
+        assert!(!add_clicked(&camera(false), || false));
     }
 
     fn screen() -> SearchScreen {

@@ -9,7 +9,7 @@ publish = false
 path = "src/lib.rs"
 
 [dev-dependencies]
-nvr-domain = { path = "../crates/nvr-domain" }
+nvr-domain = { path = "../crates/nvr-domain", features = ["test-support"] }
 nvr-infra = { path = "../crates/nvr-infra" }
 
 [[test]]

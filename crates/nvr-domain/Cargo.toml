@@ -14,3 +14,7 @@ sha1.workspace = true
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+# Vocabulario de pruebas compartido con nvr-tests (no se compila en la app).
+test-support = []

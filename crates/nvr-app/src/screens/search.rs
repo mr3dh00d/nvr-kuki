@@ -78,6 +78,35 @@ impl Drop for SearchWorker {
     }
 }
 
+/// Fracción (0..=1) de la barra de progreso; sin avance informado, vacía.
+fn progress_fraction(progress: Option<DiscoveryProgress>) -> f32 {
+    progress.map_or(0.0, |p| p.sent as f32 / p.total.max(1) as f32)
+}
+
+/// Texto del botón de búsqueda: "Reintentar" si ya hubo un resultado.
+fn search_button_label(has_result: bool) -> &'static str {
+    if has_result {
+        "Reintentar"
+    } else {
+        "Buscar cámaras"
+    }
+}
+
+/// Línea de una cámara encontrada, con la marca de las ya agregadas.
+fn camera_row_text(camera: &DiscoveredCamera) -> String {
+    let saved = if camera.already_saved {
+        " (ya agregada)"
+    } else {
+        ""
+    };
+    format!("{} - {}{}", camera.display_name, camera.address, saved)
+}
+
+/// Solo las cámaras aún no guardadas ofrecen "Agregar".
+fn can_add(camera: &DiscoveredCamera) -> bool {
+    !camera.already_saved
+}
+
 /// Transporte y aleatoriedad para una búsqueda nueva.
 pub type SearchEnv = (Box<dyn DiscoveryTransport + Send>, Box<dyn Rng + Send>);
 
@@ -117,47 +146,45 @@ impl SearchScreen {
         self.worker = Some(SearchWorker::start(transport, rng, self.saved.clone()));
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
+    /// Si la búsqueda en curso terminó, guarda su resultado y suelta el trabajador.
+    fn collect_outcome(&mut self) {
         if let Some(outcome) = self.worker.as_ref().and_then(SearchWorker::outcome) {
             self.last = Some(outcome);
             self.worker = None;
         }
+    }
+
+    /// Botón "Cancelar": suelta el trabajador (cancela y espera) y deja el resultado cancelado.
+    fn cancel(&mut self) {
+        self.worker = None;
+        self.last = Some(DiscoveryOutcome::Cancelled);
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        self.collect_outcome();
         ui.heading("Cámaras de la casa");
         if let Some(worker) = &self.worker {
-            let fraction = worker
-                .progress()
-                .map_or(0.0, |p| p.sent as f32 / p.total.max(1) as f32);
+            let fraction = progress_fraction(worker.progress());
             ui.add(egui::ProgressBar::new(fraction).text("Buscando cámaras..."));
             let cancel = ui.button("Cancelar").clicked();
             ui.ctx().request_repaint_after(Duration::from_millis(100));
             if cancel {
-                self.worker = None;
-                self.last = Some(DiscoveryOutcome::Cancelled);
+                self.cancel();
             }
             return;
         }
-        let label = if self.last.is_some() {
-            "Reintentar"
-        } else {
-            "Buscar cámaras"
-        };
-        if ui.button(label).clicked() {
+        if ui
+            .button(search_button_label(self.last.is_some()))
+            .clicked()
+        {
             self.start();
         }
         match &self.last {
             Some(DiscoveryOutcome::Found(cameras)) => {
                 for camera in cameras {
                     ui.horizontal(|ui| {
-                        let saved = if camera.already_saved {
-                            " (ya agregada)"
-                        } else {
-                            ""
-                        };
-                        ui.label(format!(
-                            "{} - {}{}",
-                            camera.display_name, camera.address, saved
-                        ));
-                        if !camera.already_saved && ui.button("Agregar").clicked() {
+                        ui.label(camera_row_text(camera));
+                        if can_add(camera) && ui.button("Agregar").clicked() {
                             self.picked = Some(camera.clone());
                         }
                     });
@@ -243,5 +270,159 @@ mod tests {
             after_drop < 3,
             "la busqueda no se cancelo: {after_drop} sondeos"
         );
+    }
+
+    /// Transporte sin interfaces: la busqueda termina enseguida con "sin red".
+    struct NoInterfaces;
+
+    impl DiscoveryTransport for NoInterfaces {
+        fn probe(&self, _: Ipv4Addr, _: &str, _: Duration) -> Result<Vec<RawReply>, NetError> {
+            Ok(Vec::new())
+        }
+
+        fn local_interfaces(&self) -> Vec<Ipv4Addr> {
+            Vec::new()
+        }
+    }
+
+    /// Transporte con una interfaz y sin respuestas: termina enseguida sin camaras.
+    struct Quiet;
+
+    impl DiscoveryTransport for Quiet {
+        fn probe(&self, _: Ipv4Addr, _: &str, _: Duration) -> Result<Vec<RawReply>, NetError> {
+            Ok(Vec::new())
+        }
+
+        fn local_interfaces(&self) -> Vec<Ipv4Addr> {
+            vec![IFACE]
+        }
+    }
+
+    fn wait_for_outcome(worker: &SearchWorker) -> DiscoveryOutcome {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(outcome) = worker.outcome() {
+                return outcome;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "la busqueda no termino"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn camera(already_saved: bool) -> DiscoveredCamera {
+        DiscoveredCamera {
+            device_id: DeviceId("urn:uuid:1".to_string()),
+            display_name: "Patio".to_string(),
+            address: Ipv4Addr::new(192, 168, 1, 20),
+            service_url: "http://192.168.1.20/onvif/device_service".to_string(),
+            already_saved,
+        }
+    }
+
+    fn screen() -> SearchScreen {
+        SearchScreen::new(Box::new(|| (Box::new(Quiet), Box::new(ZeroRng))))
+    }
+
+    #[test]
+    fn a_finished_worker_exposes_its_outcome_and_its_last_progress() {
+        let worker = SearchWorker::start(Box::new(Quiet), Box::new(ZeroRng), Vec::new());
+
+        let outcome = wait_for_outcome(&worker);
+
+        assert_eq!(outcome, DiscoveryOutcome::NoCameras);
+        let progress = worker.progress().expect("hubo avance");
+        assert_eq!(progress.sent, progress.total);
+        assert!(progress.total > 0);
+    }
+
+    #[test]
+    fn a_search_without_interfaces_ends_with_no_progress_and_the_network_down_outcome() {
+        let worker = SearchWorker::start(Box::new(NoInterfaces), Box::new(ZeroRng), Vec::new());
+
+        let outcome = wait_for_outcome(&worker);
+
+        assert_eq!(outcome, DiscoveryOutcome::NetworkDown);
+        assert!(worker.progress().is_none());
+    }
+
+    #[test]
+    fn the_progress_bar_fraction_is_sent_over_total_and_empty_without_progress() {
+        assert_eq!(progress_fraction(None), 0.0);
+        let at = |sent, total| progress_fraction(Some(DiscoveryProgress { sent, total }));
+        assert_eq!(at(1, 4), 0.25);
+        assert_eq!(at(4, 4), 1.0);
+        assert_eq!(at(0, 0), 0.0, "total 0 no divide por cero");
+    }
+
+    #[test]
+    fn the_search_button_offers_retry_only_after_a_result() {
+        assert_eq!(search_button_label(false), "Buscar cámaras");
+        assert_eq!(search_button_label(true), "Reintentar");
+    }
+
+    #[test]
+    fn a_camera_row_names_it_and_marks_the_saved_ones_and_only_new_ones_can_be_added() {
+        assert_eq!(camera_row_text(&camera(false)), "Patio - 192.168.1.20");
+        assert_eq!(
+            camera_row_text(&camera(true)),
+            "Patio - 192.168.1.20 (ya agregada)"
+        );
+        assert!(can_add(&camera(false)));
+        assert!(!can_add(&camera(true)));
+    }
+
+    #[test]
+    fn saved_ids_are_remembered_and_the_picked_camera_is_handed_out_once() {
+        let mut screen = screen();
+        assert!(screen.take_picked().is_none());
+
+        screen.set_saved(vec![DeviceId("urn:uuid:9".to_string())]);
+        assert_eq!(screen.saved, [DeviceId("urn:uuid:9".to_string())]);
+
+        screen.picked = Some(camera(false));
+        assert_eq!(screen.take_picked(), Some(camera(false)));
+        assert!(screen.take_picked().is_none(), "se entrega una sola vez");
+    }
+
+    #[test]
+    fn starting_a_search_clears_the_previous_result_and_collecting_stores_the_new_one() {
+        let mut screen = screen();
+        screen.last = Some(DiscoveryOutcome::Cancelled);
+
+        screen.start();
+
+        assert!(screen.last.is_none());
+        assert!(screen.worker.is_some());
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while screen.worker.is_some() {
+            screen.collect_outcome();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "la busqueda no termino"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(screen.last, Some(DiscoveryOutcome::NoCameras));
+    }
+
+    #[test]
+    fn collecting_with_no_search_or_an_unfinished_one_changes_nothing() {
+        let mut idle = screen();
+        idle.collect_outcome();
+        assert!(idle.worker.is_none() && idle.last.is_none());
+    }
+
+    #[test]
+    fn cancelling_drops_the_worker_and_leaves_the_cancelled_outcome() {
+        let mut screen = screen();
+        screen.start();
+
+        screen.cancel();
+
+        assert!(screen.worker.is_none());
+        assert_eq!(screen.last, Some(DiscoveryOutcome::Cancelled));
     }
 }

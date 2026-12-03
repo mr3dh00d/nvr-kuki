@@ -187,7 +187,9 @@ impl CredentialsScreen {
                             store.rename_camera(&id, &name, env)
                         }));
                     }
-                    open = !ui.button("Cancelar").clicked();
+                    if ui.button("Cancelar").clicked() {
+                        open = false;
+                    }
                 });
             }
             Target::Add(_) | Target::Password(_) => {
@@ -212,7 +214,9 @@ impl CredentialsScreen {
                     if ui.button("Guardar").clicked() {
                         self.submit(target);
                     }
-                    open = !ui.button("Cancelar").clicked();
+                    if ui.button("Cancelar").clicked() {
+                        open = false;
+                    }
                 });
             }
         }
@@ -311,5 +315,212 @@ mod tests {
         form.toggle_password_visible();
         assert!(form.hide_password(), "tras Ocultar vuelve a estar oculto");
         assert_eq!(form.toggle_label(), "Mostrar");
+    }
+
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+
+    use nvr_domain::ports::{HttpResponse, IoError, NetError, SecretError};
+
+    struct DownSoap;
+    impl SoapTransport for DownSoap {
+        fn post(&self, _: &str, _: &str, _: Duration) -> Result<HttpResponse, NetError> {
+            Err(NetError::Unreachable)
+        }
+    }
+
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now(&self) -> Instant {
+            Instant::now()
+        }
+        fn unix_secs(&self) -> i64 {
+            0
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    struct PlainProtector;
+    impl SecretProtector for PlainProtector {
+        fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, SecretError> {
+            Ok(plain.to_vec())
+        }
+        fn unprotect(&self, blob: &[u8]) -> Result<Vec<u8>, SecretError> {
+            Ok(blob.to_vec())
+        }
+    }
+
+    struct NullStorage;
+    impl ConfigStorage for NullStorage {
+        fn read(&self) -> Result<Option<String>, IoError> {
+            Ok(None)
+        }
+        fn write_atomic(&self, _: &str) -> Result<(), IoError> {
+            Ok(())
+        }
+        fn quarantine_corrupt(&self) -> Result<(), IoError> {
+            Ok(())
+        }
+    }
+
+    struct ZeroRng;
+    impl Rng for ZeroRng {
+        fn next_u64(&mut self) -> u64 {
+            0
+        }
+    }
+
+    fn screen() -> CredentialsScreen {
+        let services = Arc::new(Services {
+            soap: Box::new(DownSoap),
+            clock: Box::new(FixedClock),
+            protector: Box::new(PlainProtector),
+            storage: Box::new(NullStorage),
+            rng: Mutex::new(Box::new(ZeroRng)),
+        });
+        CredentialsScreen::new(services, Arc::new(Mutex::new(Store::default())))
+    }
+
+    fn camera() -> DiscoveredCamera {
+        DiscoveredCamera {
+            device_id: DeviceId("urn:uuid:1".to_string()),
+            display_name: "Patio".to_string(),
+            address: std::net::Ipv4Addr::new(192, 168, 1, 20),
+            service_url: "http://192.168.1.20/onvif/device_service".to_string(),
+            already_saved: false,
+        }
+    }
+
+    /// Recoge el resultado del hilo de validacion (limite externo: un hilo real).
+    fn wait_until_idle(screen: &mut CredentialsScreen) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while screen.pending.is_some() {
+            screen.poll();
+            assert!(Instant::now() < deadline, "el trabajo no termino");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_fresh_screen_has_no_form_and_beginning_an_add_opens_a_clean_one() {
+        let mut screen = screen();
+        assert!(!screen.has_target());
+
+        screen.form.username = "viejo".to_string();
+        screen.error = Some("error anterior".to_string());
+        screen.begin_add(camera());
+
+        assert!(screen.has_target());
+        assert!(screen.error.is_none());
+        assert!(screen.form.username.is_empty() && screen.form.password.is_empty());
+    }
+
+    #[test]
+    fn a_finished_job_closes_the_form_and_a_failed_one_keeps_it_with_the_spanish_message() {
+        let mut screen = screen();
+        screen.begin_add(camera());
+        screen.form.username = "admin".to_string();
+        screen.pending = Some(Arc::new(Mutex::new(Some(Ok(())))));
+        screen.poll();
+        assert!(!screen.has_target() && screen.pending.is_none());
+        assert!(screen.form.username.is_empty());
+
+        screen.begin_add(camera());
+        screen.pending = Some(Arc::new(Mutex::new(Some(Err(StoreError::LimitReached)))));
+        screen.poll();
+        assert!(screen.has_target(), "el formulario sigue abierto");
+        assert!(screen.pending.is_none());
+        assert_eq!(screen.error, Some(store_message(&StoreError::LimitReached)));
+    }
+
+    #[test]
+    fn polling_an_unfinished_job_changes_nothing() {
+        let mut screen = screen();
+        screen.begin_add(camera());
+        screen.pending = Some(Arc::new(Mutex::new(None)));
+
+        screen.poll();
+
+        assert!(screen.pending.is_some() && screen.has_target() && screen.error.is_none());
+    }
+
+    #[test]
+    fn a_job_runs_off_the_ui_thread_and_its_result_is_collected_by_poll() {
+        let mut screen = screen();
+        let ran = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&ran);
+        screen.begin_add(camera());
+
+        screen.run(Box::new(move |_, _| {
+            flag.store(true, Ordering::SeqCst);
+            Err(StoreError::NotFound)
+        }));
+        assert!(screen.pending.is_some());
+        wait_until_idle(&mut screen);
+
+        assert!(ran.load(Ordering::SeqCst));
+        assert_eq!(screen.error, Some(store_message(&StoreError::NotFound)));
+    }
+
+    #[test]
+    fn submitting_without_a_username_shows_the_message_and_starts_nothing() {
+        let mut screen = screen();
+        screen.begin_add(camera());
+        screen.form.password = "secreto".to_string();
+
+        screen.submit(&Target::Add(camera()));
+
+        assert_eq!(
+            screen.error.as_deref(),
+            Some("Escribe el usuario de la cámara.")
+        );
+        assert!(screen.pending.is_none());
+    }
+
+    #[test]
+    fn submitting_an_add_validates_against_the_camera_and_reports_its_failure() {
+        let mut screen = screen();
+        screen.begin_add(camera());
+        screen.form.username = "admin".to_string();
+        screen.error = Some("anterior".to_string());
+
+        screen.submit(&Target::Add(camera()));
+        assert!(screen.pending.is_some(), "validando en un hilo");
+        assert!(screen.error.is_none(), "el error anterior se limpia");
+        wait_until_idle(&mut screen);
+
+        assert_eq!(
+            screen.error,
+            Some(store_message(&StoreError::Camera(
+                nvr_domain::ports::CameraError::Unreachable
+            )))
+        );
+    }
+
+    #[test]
+    fn submitting_a_password_change_targets_the_saved_camera_and_renaming_submits_nothing() {
+        let mut screen = screen();
+        screen.form.username = "admin".to_string();
+
+        screen.submit(&Target::Password(DeviceId("urn:uuid:9".to_string())));
+        wait_until_idle(&mut screen);
+        assert_eq!(screen.error, Some(store_message(&StoreError::NotFound)));
+
+        screen.error = None;
+        screen.submit(&Target::Rename(DeviceId("urn:uuid:9".to_string())));
+        assert!(screen.pending.is_none() && screen.error.is_none());
+    }
+
+    #[test]
+    fn opening_a_form_resets_the_fields_and_the_error() {
+        let mut screen = screen();
+        screen.form.username = "x".to_string();
+        screen.form.toggle_password_visible();
+        screen.error = Some("e".to_string());
+
+        screen.open(Target::Rename(DeviceId("urn:uuid:1".to_string())));
+
+        assert!(screen.has_target() && screen.error.is_none());
+        assert!(screen.form.username.is_empty() && screen.form.hide_password());
     }
 }

@@ -177,6 +177,7 @@ pub fn interpret_response(response: Result<HttpResponse, NetError>) -> Result<St
             Err(CameraError::CredentialsRejected)
         }
         Err(_) => Err(CameraError::Unreachable),
+        Ok(reply) if !(200..300).contains(&reply.status) => Err(CameraError::ProtocolError),
         Ok(reply) => element_texts(&reply.body)
             .map(|_| reply.body.clone())
             .map_err(|_| CameraError::ProtocolError),
@@ -309,6 +310,9 @@ pub struct DeviceInfo {
 /// Datos de `GetDeviceInformationResponse`.
 pub fn parse_device_info(xml: &str) -> Result<DeviceInfo, CameraError> {
     let texts = element_texts(xml).map_err(|_| CameraError::ProtocolError)?;
+    if !xml.contains("GetDeviceInformationResponse") {
+        return Err(CameraError::ProtocolError);
+    }
     let text = |name| first_text(&texts, name).unwrap_or_default().to_string();
     Ok(DeviceInfo {
         model: text("Model"),
@@ -505,6 +509,35 @@ mod tests {
         );
     }
 
+    /// Un servidor web que no es ONVIF (p. ej. 404 con XHTML) no es una respuesta válida: activa el plan B (FR-021).
+    #[test]
+    fn a_non_success_status_other_than_401_is_a_protocol_error() {
+        let page = "<html><body><h1>404 Not Found</h1></body></html>";
+        assert_eq!(
+            interpret_response(http(404, page)),
+            Err(CameraError::ProtocolError)
+        );
+        assert_eq!(
+            interpret_response(http(500, page)),
+            Err(CameraError::ProtocolError)
+        );
+        assert_eq!(interpret_response(http(200, page)), Ok(page.to_string()));
+        assert_eq!(interpret_response(http(299, page)), Ok(page.to_string()));
+        assert_eq!(
+            interpret_response(http(300, page)),
+            Err(CameraError::ProtocolError)
+        );
+    }
+
+    /// Un XML cualquiera (una página web bien formada) no valida credenciales: falta `GetDeviceInformationResponse`.
+    #[test]
+    fn device_info_without_its_response_element_is_a_protocol_error() {
+        assert_eq!(
+            parse_device_info("<html><body><p>Model</p></body></html>"),
+            Err(CameraError::ProtocolError)
+        );
+    }
+
     const NOT_AUTHORIZED: &str = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:NotAuthorized</s:Value></s:Subcode></s:Code></s:Fault></s:Body></s:Envelope>"#;
 
     #[test]
@@ -652,7 +685,7 @@ mod tests {
             let xml = if body.contains("GetSystemDateAndTime") {
                 DATE_AND_TIME.to_string()
             } else if body.contains("GetDeviceInformation") {
-                "<r><Model>M</Model><SerialNumber>S</SerialNumber></r>".to_string()
+                "<GetDeviceInformationResponse><Model>M</Model><SerialNumber>S</SerialNumber></GetDeviceInformationResponse>".to_string()
             } else if body.contains("GetProfiles") {
                 format!(
                     "<r>{}{}</r>",

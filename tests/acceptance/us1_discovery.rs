@@ -13,7 +13,9 @@ use nvr_domain::messages::{address_message, discovery_message, user_message};
 use nvr_domain::ports::{CameraError, NetError, RawReply};
 use nvr_domain::store::{Env, Store};
 
-use crate::doubles::{FakeCamera, FakeClock, FakeDiscovery, FakeProtector, FakeRng, MemoryStorage};
+use crate::doubles::{
+    FakeCamera, FakeClock, FakeDiscovery, FakeProtector, FakeRng, FakeRtsp, MemoryStorage,
+};
 
 const IFACE_A: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
 const IFACE_B: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 10);
@@ -231,6 +233,7 @@ fn a_camera_typed_by_ip_is_added_with_its_manual_id_and_derived_service_url() {
     );
     let mut env = Env {
         soap: &camera,
+        video: &FakeRtsp::none(),
         clock: &clock,
         rng: &mut rng,
         protector: &protector,
@@ -273,6 +276,7 @@ fn an_invalid_or_public_address_is_rejected_in_spanish_and_nothing_goes_on_the_n
     );
     let mut env = Env {
         soap: &camera,
+        video: &FakeRtsp::none(),
         clock: &clock,
         rng: &mut rng,
         protector: &protector,
@@ -301,5 +305,96 @@ fn an_invalid_or_public_address_is_rejected_in_spanish_and_nothing_goes_on_the_n
     }
     assert!(camera.requests.borrow().is_empty());
     assert!(camera.urls.borrow().is_empty());
+    assert!(store.cameras().is_empty());
+}
+
+const YOOSEE_USER: &str = "admin";
+const YOOSEE_PASSWORD: &str = "clave-Secreta";
+
+/// Agrega por IP la cámara `rtsp` (sin ONVIF salvo que se indique) con las credenciales dadas.
+fn add_typed_camera<S: nvr_domain::ports::SoapTransport>(
+    soap: &S,
+    rtsp: &FakeRtsp,
+    password: &str,
+) -> (Result<(), nvr_domain::store::StoreError>, Store) {
+    let (clock, mut rng, protector, storage) = (
+        FakeClock::new(),
+        FakeRng(3),
+        FakeProtector,
+        MemoryStorage::default(),
+    );
+    let mut env = Env {
+        soap,
+        video: rtsp,
+        clock: &clock,
+        rng: &mut rng,
+        protector: &protector,
+        storage: &storage,
+    };
+    let mut store = Store::default();
+    let typed = camera_from_address("192.168.1.50:8080", &[]).expect("direccion valida");
+    let result = store.add_camera(
+        &typed,
+        Credentials::new(YOOSEE_USER, password).unwrap(),
+        &mut env,
+    );
+    let writes = storage.content.borrow().is_some();
+    assert_eq!(result.is_ok(), writes, "solo se escribe si se guardo");
+    (result, store)
+}
+
+#[test]
+fn a_yoosee_without_onvif_is_added_by_ip_using_its_known_rtsp_paths_on_port_554() {
+    let rtsp = FakeRtsp::with_video_on(YOOSEE_USER, YOOSEE_PASSWORD, &["/onvif1", "/onvif2"]);
+
+    let (result, store) = add_typed_camera(&crate::doubles::NoOnvif, &rtsp, YOOSEE_PASSWORD);
+
+    assert_eq!(result, Ok(()));
+    let saved = &store.cameras()[0];
+    assert_eq!(
+        saved.streams.full_uri.as_str(),
+        "rtsp://192.168.1.50:554/onvif1"
+    );
+    assert_eq!(
+        saved.streams.grid_uri.as_str(),
+        "rtsp://192.168.1.50:554/onvif2"
+    );
+    assert_eq!(saved.credentials.password().expose(), YOOSEE_PASSWORD);
+    assert_eq!(rtsp.opens.borrow().len(), 2);
+}
+
+#[test]
+fn a_yoosee_with_a_wrong_password_is_rejected_after_a_single_open_and_nothing_is_saved() {
+    let rtsp = FakeRtsp::with_video_on(YOOSEE_USER, YOOSEE_PASSWORD, &["/onvif1", "/onvif2"]);
+
+    let (result, store) = add_typed_camera(&crate::doubles::NoOnvif, &rtsp, "equivocada");
+
+    let error = result.expect_err("la contrasena es incorrecta");
+    assert_eq!(
+        error,
+        nvr_domain::store::StoreError::Camera(CameraError::CredentialsRejected)
+    );
+    assert!(
+        nvr_domain::messages::store_message(&error).starts_with("Usuario o contraseña incorrectos")
+    );
+    assert_eq!(rtsp.opens.borrow().len(), 1);
+    assert!(store.cameras().is_empty());
+}
+
+#[test]
+fn a_camera_with_onvif_but_no_compatible_stream_never_triggers_the_rtsp_plan_b() {
+    let mut onvif = FakeCamera::new(YOOSEE_USER, YOOSEE_PASSWORD);
+    onvif.h265_only = true;
+    let rtsp = FakeRtsp::with_video_on(YOOSEE_USER, YOOSEE_PASSWORD, &["/onvif1", "/onvif2"]);
+
+    let (result, store) = add_typed_camera(&onvif, &rtsp, YOOSEE_PASSWORD);
+
+    assert_eq!(
+        result,
+        Err(nvr_domain::store::StoreError::Camera(
+            CameraError::NoCompatibleStream
+        ))
+    );
+    assert!(rtsp.opens.borrow().is_empty());
     assert!(store.cameras().is_empty());
 }

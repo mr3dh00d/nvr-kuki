@@ -38,6 +38,7 @@ fn main() -> eframe::Result<()> {
     let store = Arc::new(Mutex::new(loaded.store));
     let services = Arc::new(Services {
         soap: Box::new(HttpSoapTransport::new()),
+        video: Box::new(RetinaVideoSource::new()),
         clock: Box::new(SystemClock),
         protector: Box::new(protector),
         storage: Box::new(storage),

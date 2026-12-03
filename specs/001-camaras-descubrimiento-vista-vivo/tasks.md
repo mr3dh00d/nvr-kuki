@@ -363,3 +363,14 @@ Contrato: `contracts/onvif-usage.md` §1b.
 - [x] T133 [U167] Tests y luego campo "Agregar por IP" en `crates/nvr-app/src/screens/search.rs` (y la pantalla de bienvenida si corresponde)
 - [x] T134 [US1] [A39] [A40] Tests de aceptación en `tests/acceptance/us1_discovery.rs`
 - [x] T135 Mutación de `discovery.rs` y `messages.rs` sin `MISSED` nuevos, suite y lint en verde
+
+## Phase 12: Plan B RTSP para cámaras sin ONVIF (FR-021, decisión del usuario 2026-12-03)
+
+Contrato: `contracts/onvif-usage.md` §1c.
+
+- [x] T136 [U176] Test y luego distinguir "ruta no existe" en `StreamError` (`crates/nvr-domain/src/ports.rs`) y en `crates/nvr-infra/src/rtsp.rs`
+- [x] T137 [U168] [U169] [U170] [U171] [U172] [U173] [U175] Tests y luego `probe_rtsp_paths` en el dominio (módulo nuevo o `onvif.rs`)
+- [x] T138 [U174] Tests y luego usar el plan B en `add_camera` y `update_credentials` (`crates/nvr-domain/src/store.rs`)
+- [x] T139 [US1] [A41] [A42] Tests de aceptación en `tests/acceptance/us1_discovery.rs`
+- [x] T140 Mutación de los archivos tocados sin `MISSED` nuevos, suite y lint en verde
+- [x] T141 [U177] [U178] Una respuesta HTTP no 2xx o sin `GetDeviceInformationResponse` (servidor web sin ONVIF) es `ProtocolError`, para que active el plan B, en `crates/nvr-domain/src/onvif.rs`

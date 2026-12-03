@@ -10,7 +10,7 @@ use eframe::egui;
 use nvr_domain::camera::{Credentials, DeviceId};
 use nvr_domain::discovery::DiscoveredCamera;
 use nvr_domain::messages::store_message;
-use nvr_domain::ports::{Clock, ConfigStorage, Rng, SecretProtector, SoapTransport};
+use nvr_domain::ports::{Clock, ConfigStorage, Rng, SecretProtector, SoapTransport, VideoSource};
 use nvr_domain::store::{Env, Store, StoreError};
 
 /// Estado del formulario de usuario y contraseña.
@@ -49,6 +49,7 @@ impl CredentialsForm {
 /// Puertos reales que usan los casos de uso del almacén.
 pub struct Services {
     pub soap: Box<dyn SoapTransport + Send + Sync>,
+    pub video: Box<dyn VideoSource + Send + Sync>,
     pub clock: Box<dyn Clock + Send + Sync>,
     pub protector: Box<dyn SecretProtector + Send + Sync>,
     pub storage: Box<dyn ConfigStorage + Send + Sync>,
@@ -137,6 +138,7 @@ impl CredentialsScreen {
                 let mut rng = services.rng.lock().unwrap();
                 let mut env = Env {
                     soap: services.soap.as_ref(),
+                    video: services.video.as_ref(),
                     clock: services.clock.as_ref(),
                     rng: &mut **rng,
                     protector: services.protector.as_ref(),
@@ -351,7 +353,10 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
 
-    use nvr_domain::ports::{HttpResponse, IoError, NetError, SecretError};
+    use nvr_domain::camera::RtspUri;
+    use nvr_domain::ports::{
+        HttpResponse, IoError, NetError, SecretError, StreamError, VideoStream,
+    };
 
     struct DownSoap;
     impl SoapTransport for DownSoap {
@@ -363,6 +368,13 @@ mod tests {
             _: Duration,
         ) -> Result<HttpResponse, NetError> {
             Err(NetError::Unreachable)
+        }
+    }
+
+    struct DownVideo;
+    impl VideoSource for DownVideo {
+        fn open(&self, _: &RtspUri, _: &Credentials) -> Result<Box<dyn VideoStream>, StreamError> {
+            Err(StreamError::Unreachable)
         }
     }
 
@@ -410,6 +422,7 @@ mod tests {
     fn screen() -> CredentialsScreen {
         let services = Arc::new(Services {
             soap: Box::new(DownSoap),
+            video: Box::new(DownVideo),
             clock: Box::new(FixedClock),
             protector: Box::new(PlainProtector),
             storage: Box::new(NullStorage),

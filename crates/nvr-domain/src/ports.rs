@@ -49,6 +49,8 @@ pub enum NetError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamError {
     Unreachable,
+    /// La ruta RTSP no existe en la cámara (p. ej. RTSP 404).
+    NotFound,
     /// Destino fuera de la LAN (FR-019): ni se intenta conectar.
     OutsideLan,
     CredentialsRejected,

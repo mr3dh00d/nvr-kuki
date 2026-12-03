@@ -70,10 +70,10 @@ impl VideoSource for RetinaVideoSource {
 }
 
 fn open_error(error: &retina::Error) -> StreamError {
-    if error.status_code() == Some(401) {
-        StreamError::CredentialsRejected
-    } else {
-        StreamError::Unreachable
+    match error.status_code() {
+        Some(401) => StreamError::CredentialsRejected,
+        Some(400..=499) => StreamError::NotFound,
+        _ => StreamError::Unreachable,
     }
 }
 

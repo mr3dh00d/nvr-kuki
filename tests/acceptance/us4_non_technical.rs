@@ -11,7 +11,7 @@ use nvr_domain::store::{
     initial_screen, load_store, Env, InitialScreen, Store, StoreError, StoreWarning,
 };
 
-use crate::doubles::{FakeCamera, FakeClock, FakeProtector, FakeRng, MemoryStorage};
+use crate::doubles::{FakeCamera, FakeClock, FakeProtector, FakeRng, FakeRtsp, MemoryStorage};
 
 const USER: &str = "admin";
 const PASSWORD: &str = "clave-Secreta";
@@ -33,6 +33,7 @@ fn storage_with_one_camera() -> MemoryStorage {
     };
     let mut env = Env {
         soap: &soap,
+        video: &FakeRtsp::none(),
         clock: &clock,
         rng: &mut rng,
         protector: &FakeProtector,

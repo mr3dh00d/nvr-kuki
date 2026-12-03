@@ -26,6 +26,7 @@ El usuario abre la aplicación por primera vez y pulsa "Buscar cámaras". La apl
 4. **Given** una cámara ya fue agregada antes, **When** el usuario vuelve a buscar, **Then** esa cámara aparece marcada como ya agregada y no se duplica.
 5. **Given** la búsqueda no encuentra una cámara (por ejemplo porque un firewall bloquea la búsqueda), **When** el usuario escribe la dirección IP de la cámara (y opcionalmente el puerto), **Then** la cámara sigue el mismo camino que una encontrada: se piden usuario y contraseña, se comprueban y se guarda.
 6. **Given** el usuario escribe una dirección inválida o fuera de la red local, **When** intenta agregarla, **Then** ve un mensaje claro en español y no se contacta esa dirección.
+7. **Given** una cámara de la red local que no tiene ONVIF pero sí video RTSP (p. ej. Yoosee), **When** el usuario la agrega por IP con usuario y contraseña correctos, **Then** la cámara se guarda y se ve en vivo igual que las demás.
 
 ---
 
@@ -117,6 +118,7 @@ El suegro del usuario, que no es técnico, puede abrir la aplicación y ver sus 
 - **FR-018**: La aplicación MUST seguir respondiendo (sin congelarse) durante la búsqueda y mientras muestra varias cámaras; si el equipo no puede mostrar todas con fluidez, MUST informarlo y reducir la carga.
 - **FR-019**: La aplicación MUST NOT enviar datos a servicios externos ni recolectar telemetría.
 - **FR-020**: El usuario MUST poder agregar una cámara escribiendo su dirección IP de la red local (con puerto opcional, 80 por defecto), sin depender de la búsqueda. Solo se aceptan direcciones privadas de la LAN (mismo criterio que FR-002). El aviso de "no se encontraron cámaras" MUST mencionar esta opción.
+- **FR-021**: Si al agregar una cámara (o al cambiar su contraseña) la cámara no responde como ONVIF, la aplicación MUST intentar su video directamente (RTSP, puerto 554) con las credenciales que el usuario ingresó, probando una lista corta y fija de rutas de fabricantes conocidos. MUST detenerse en cuanto la cámara rechace las credenciales (nunca prueba otras contraseñas) y MUST NOT probar más de las rutas de la lista. Decisión del usuario del 2026-12-03: su cámara (Yoosee) no se encontraba por ONVIF.
 
 ### Key Entities
 

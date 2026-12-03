@@ -9,7 +9,9 @@ use nvr_domain::onvif::password_digest;
 use nvr_domain::ports::CameraError;
 use nvr_domain::store::{load_store, Env, Store, StoreError, MAX_CAMERAS};
 
-use crate::doubles::{wsse_token, FakeCamera, FakeClock, FakeProtector, FakeRng, MemoryStorage};
+use crate::doubles::{
+    wsse_token, FakeCamera, FakeClock, FakeProtector, FakeRng, FakeRtsp, MemoryStorage,
+};
 
 const USER: &str = "admin";
 const PASSWORD: &str = "clave-Secreta";
@@ -19,6 +21,7 @@ const FULL_URI: &str = "rtsp://192.168.1.64:554/Streaming/Channels/101";
 /// Todo lo externo de un caso de uso, en memoria.
 struct World {
     camera: FakeCamera,
+    video: FakeRtsp,
     clock: FakeClock,
     rng: FakeRng,
     protector: FakeProtector,
@@ -33,6 +36,7 @@ impl World {
     fn with_camera(camera: FakeCamera) -> Self {
         World {
             camera,
+            video: FakeRtsp::none(),
             clock: FakeClock::new(),
             rng: FakeRng(11),
             protector: FakeProtector,
@@ -43,6 +47,7 @@ impl World {
     fn env(&mut self) -> Env<'_> {
         Env {
             soap: &self.camera,
+            video: &self.video,
             clock: &self.clock,
             rng: &mut self.rng,
             protector: &self.protector,

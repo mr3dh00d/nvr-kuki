@@ -115,7 +115,7 @@ pub fn camera_from_address(
 }
 
 /// Host de una URL `esquema://host[:puerto]/…`.
-fn url_host(url: &str) -> Option<&str> {
+pub(crate) fn url_host(url: &str) -> Option<&str> {
     url.split_once("://")?.1.split(['/', ':']).next()
 }
 

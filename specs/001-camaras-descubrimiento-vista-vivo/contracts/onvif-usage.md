@@ -24,6 +24,32 @@ dominio y el servidor falso de las pruebas de integración.
   `device_id` o misma dirección), se informa que ya está agregada.
 - Desde ahí sigue el flujo normal (§2): credenciales, `inspect_camera`, guardar.
 
+## 1c. Plan B sin ONVIF: rutas RTSP conocidas (FR-021)
+
+- Se activa solo si la inspección ONVIF termina en `Unreachable` o `ProtocolError` (no hay servicio ONVIF o
+  responde algo que no es SOAP). `CredentialsRejected` y `NoCompatibleStream` de ONVIF **no** activan el plan B.
+- Host: el de `service_url`; puerto RTSP **554** siempre (el puerto escrito por el usuario es el de ONVIF).
+  `url_host_is_local` sigue aplicando.
+- Rutas, en este orden (principal → reducida):
+
+| Fabricante | Principal (`full`) | Reducida (`grid`) |
+|---|---|---|
+| Yoosee | `/onvif1` | `/onvif2` |
+| Hikvision | `/Streaming/Channels/101` | `/Streaming/Channels/102` |
+| Dahua | `/cam/realmonitor?channel=1&subtype=0` | `/cam/realmonitor?channel=1&subtype=1` |
+| Reolink | `/h264Preview_01_main` | `/h264Preview_01_sub` |
+| TP-Link Tapo | `/stream1` | `/stream2` |
+| Genéricas (HiSilicon/XMeye) | `/11` | `/12` |
+
+- Por cada fila se abre la principal con `VideoSource::open` y las credenciales del usuario:
+  - Abre con H.264 → se abre la reducida; si abre, `grid` = reducida, si no `grid` = principal. Fin: éxito.
+  - `CredentialsRejected` → se detiene todo → `CredentialsRejected` (nunca se prueba otra contraseña).
+  - `UnsupportedCodec` → se detiene → `NoCompatibleStream`.
+  - `Unreachable` en la primera ruta (puerto 554 cerrado) → se detiene → `Unreachable`.
+  - La ruta no existe (p. ej. RTSP 404) → siguiente fila.
+- Si ninguna fila sirve → `NoCompatibleStream`. Máximo 12 aperturas en total.
+- El resultado es una `StreamSelection` normal (se persiste igual que con ONVIF).
+
 ## 2. Servicios SOAP (HTTP, sin TLS, tiempo máximo 5 s por llamada)
 
 | Orden | Servicio | Operación | Autenticación | Uso |

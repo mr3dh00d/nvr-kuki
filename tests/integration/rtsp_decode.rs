@@ -308,6 +308,54 @@ fn the_rtsp_source_reports_rejected_credentials() {
     let _ = server.join();
 }
 
+/// Servidor RTSP falso que responde a todo con `status` (p. ej. `404 Not Found`).
+fn spawn_status_server(status: &'static str) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("rtsp://{}/no-existe", listener.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(READ_TIMEOUT)).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        while let Some((_, headers)) = read_request(&mut reader) {
+            let cseq = headers
+                .iter()
+                .find(|(n, _)| n == "cseq")
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            let reply = format!("RTSP/1.0 {status}\r\nCSeq: {cseq}\r\nContent-Length: 0\r\n\r\n");
+            writer.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+    (url, handle)
+}
+
+#[test]
+fn the_rtsp_source_reports_a_missing_path_as_not_found() {
+    let (url, server) = spawn_status_server("404 Not Found");
+    let source = RetinaVideoSource::new();
+    let creds = Credentials::new(USER, PASSWORD).unwrap();
+
+    let result = source.open(&RtspUri::parse(&url).unwrap(), &creds);
+
+    assert!(matches!(result, Err(StreamError::NotFound)));
+    drop(source);
+    let _ = server.join();
+}
+
+#[test]
+fn the_rtsp_source_keeps_other_server_errors_as_unreachable() {
+    let (url, server) = spawn_status_server("503 Service Unavailable");
+    let source = RetinaVideoSource::new();
+    let creds = Credentials::new(USER, PASSWORD).unwrap();
+
+    let result = source.open(&RtspUri::parse(&url).unwrap(), &creds);
+
+    assert!(matches!(result, Err(StreamError::Unreachable)));
+    drop(source);
+    let _ = server.join();
+}
+
 #[test]
 fn skipping_decodes_keeps_the_inter_frame_references_so_the_last_frame_is_identical() {
     let units: Vec<AccessUnit> = access_units(CLIP).into_iter().map(AccessUnit).collect();

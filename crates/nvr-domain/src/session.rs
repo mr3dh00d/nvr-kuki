@@ -505,6 +505,18 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_rtsp_path_in_a_live_session_is_no_signal_and_retries() {
+        let mut rig = Rig::new(vec![Err(StreamError::NotFound), Ok(vec![Ok(unit())])]);
+
+        assert_eq!(rig.step(), CameraStatus::NoSignal);
+        let mut steps = 0;
+        while rig.step() != CameraStatus::Live && steps < 100 {
+            steps += 1;
+        }
+        assert_eq!(rig.session.status(), CameraStatus::Live);
+    }
+
+    #[test]
     fn no_signal_goes_back_to_connecting_when_the_wait_is_over() {
         let mut rig = Rig::new(vec![Err(StreamError::Unreachable), Ok(vec![Ok(unit())])]);
         assert_eq!(rig.step(), CameraStatus::NoSignal);

@@ -6,6 +6,7 @@ pub mod layout;
 pub mod messages;
 pub mod onvif;
 pub mod ports;
+pub mod probe;
 pub mod session;
 pub mod store;
 pub mod xml;

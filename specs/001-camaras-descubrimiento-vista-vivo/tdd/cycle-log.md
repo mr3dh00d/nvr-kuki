@@ -1813,3 +1813,53 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - `cargo mutants -p nvr-app` (`screens/search.rs`): 30 mutantes, 25 caught, 4 unviable, 1 missed: `SearchScreen::ui` -> `()` (dibujo egui puro).
 - suite verde (124 dominio, 41 aceptacion, 38 app, 17 integracion); lint limpio.
 - commit: none (lead commits after review)
+
+## Cycle 211: U176 (T136) "ruta no existe" en StreamError y rtsp.rs
+
+- test: `rtsp_decode::the_rtsp_source_reports_a_missing_path_as_not_found`, `the_rtsp_source_keeps_other_server_errors_as_unreachable`, `session::tests::a_missing_rtsp_path_in_a_live_session_is_no_signal_and_retries`
+- red: `rtsp_decode.rs:341:5: panicked` (404 se reportaba como `Unreachable`); la variante `StreamError::NotFound` se agrego antes para compilar. Los otros dos tests nacen verdes (caracterizan: 503 sigue `Unreachable`; `NotFound` en sesion cae en la rama `_` = sin senal con espera).
+- green: `open_error` mapea 401 → `CredentialsRejected`, 4xx restante → `NotFound`, lo demas → `Unreachable`
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 212: U168-U173, U175 (T137) `probe_rtsp_paths`
+
+- test: 10 tests en `probe::tests` (modulo nuevo `probe.rs`; `url_host` de discovery pasa a `pub(crate)`)
+- red: U168 `probe.rs:94:71: called Result::unwrap() on an Err` (stub → `NoCompatibleStream`); tras el minimo para U168: U170 `probe.rs:157:71: unwrap on Err`; U171 `left: Err(NoCompatibleStream) right: Err(CredentialsRejected)`; U172 `left: Err(NoCompatibleStream) right: Err(Unreachable)`; U173 `left: ["rtsp://192.168.1.50:554/onvif1"] right: [6 URIs]`; U175 `probe.rs:261:87: unwrap on Err`. U169, el caso UnsupportedCodec y "Unreachable en fila posterior" no tuvieron rojo natural; retro-rojo del ultimo: mutante `if row == 0` → `if true`: `probe.rs:250:71: unwrap on Err`
+- green: tabla `KNOWN_PATHS` (6 filas) y bucle con las condiciones de parada del contrato; el stream abierto se suelta en el acto
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 213: U174 (T138) plan B en `add_camera` y `update_credentials`
+
+- test: `store::tests::add_camera_falls_back_to_known_rtsp_paths_when_onvif_is_unreachable_or_not_soap`, `add_camera_does_not_probe_rtsp_when_onvif_rejects_the_credentials`, `update_credentials_also_falls_back_to_rtsp_and_keeps_the_saved_streams`
+- refactor previo (en verde): `Env` gana `video: &dyn VideoSource` (cambio de firma en los constructores de tests de store, us1, us2, us4 y credentials.rs; `Services.video` en la app con `RetinaVideoSource`)
+- red: `store.rs:1045:13: left: Err(Camera(Unreachable)) right: Ok(())`; `store.rs:1082:9` igual para update_credentials. (El doble de "no SOAP" devolvia texto sin etiquetas, que ONVIF no trata como `ProtocolError`; se uso `<a></b>`.) El caso de 401 nace verde.
+- green: `inspect_or_probe` (ONVIF; solo `Unreachable`/`ProtocolError` activan `probe_rtsp_paths`); `refresh_address` no cambia
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 214: A41, A42 (T139) aceptacion
+
+- test: `us1_discovery::a_yoosee_without_onvif_is_added_by_ip_using_its_known_rtsp_paths_on_port_554`, `a_yoosee_with_a_wrong_password_is_rejected_after_a_single_open_and_nothing_is_saved`, `a_camera_with_onvif_but_no_compatible_stream_never_triggers_the_rtsp_plan_b`; dobles nuevos `FakeRtsp` (ruta → destino, cuenta aperturas) y `NoOnvif`
+- red (retroactivo, produccion ya en verde): mutante `if false` en la guarda de `inspect_or_probe`: `us1_discovery.rs:352:5: left: Err(Camera(Unreachable)) right: Ok(())` (A41); mutante `Err(_) =>` (plan B ante cualquier error): `us1_discovery.rs:392:5: left: Ok(()) right: Err(Camera(NoCompatibleStream))`. A42 nace verde (la regla ya estaba en `probe_rtsp_paths`, cubierta por U171).
+- green: mutantes revertidos
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 215: T140 mutacion
+
+- `cargo mutants -p nvr-domain --file probe.rs`: 3 mutantes (1 caught, 2 unviable); las guardas de `match` no generan mutantes: retro-rojo manual (ciclos 212 y 214). `-F inspect_or_probe` en `store.rs`: 1 mutante, unviable.
+- `cargo mutants -p nvr-infra --test-workspace=true --file crates/nvr-infra/src/rtsp.rs`: 61 mutantes, 56 caught, 4 unviable, 1 timeout (`avc_to_annex_b` `+=`→`*=`, previo), 0 missed.
+- suite verde (38 app, 138 dominio, 17 infra, 19 integracion, 44 aceptacion); lint limpio.
+- commit: none (lead commits after review)
+
+## Cycle 216: U177, U178 (T141) una pagina web no es ONVIF (revision del lead)
+
+- test: `onvif::tests::a_non_success_status_other_than_401_is_a_protocol_error` (404/500/300 vs 200/299), `onvif::tests::device_info_without_its_response_element_is_a_protocol_error`
+- red: `onvif.rs:512:9: left: Ok("<html><body><h1>404 Not Found</h1></body></html>") right: Err(ProtocolError)`; `onvif.rs:531:9: left: Ok(DeviceInfo { model: "", serial: "" }) right: Err(ProtocolError)`
+- green: `interpret_response` trata todo estado fuera de 2xx (salvo 401/NotAuthorized) como `ProtocolError`; `parse_device_info` exige `GetDeviceInformationResponse`. Asi un servidor web sin ONVIF activa el plan B (FR-021) en vez de terminar en `NoCompatibleStream`.
+- correccion de dobles (no de aserciones): los dobles de camara de `onvif.rs` y `store.rs` respondian a `GetDeviceInformation` con `<r>…</r>`, algo que ninguna camara ONVIF real envia; ahora envuelven en `GetDeviceInformationResponse`. Sin ese cambio fallaban 11 tests por la nueva regla, que es la correcta segun ONVIF.
+- mutacion: `-F 'interpret_response|parse_device_info'`: 7 mutantes, 6 caught, 1 unviable, 0 missed. Suite verde (258), lint limpio.
+- commit: con la fase 12
+

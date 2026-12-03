@@ -10,7 +10,10 @@ use crate::camera::{
 };
 use crate::discovery::DiscoveredCamera;
 use crate::onvif::inspect_camera;
-use crate::ports::{CameraError, Clock, ConfigStorage, Rng, SecretProtector, SoapTransport};
+use crate::ports::{
+    CameraError, Clock, ConfigStorage, Rng, SecretProtector, SoapTransport, VideoSource,
+};
+use crate::probe::probe_rtsp_paths;
 
 /// Versión del formato del archivo que esta app escribe.
 const FORMAT_VERSION: u32 = 1;
@@ -41,10 +44,27 @@ pub enum StoreWarning {
 /// Puertos que necesitan los casos de uso.
 pub struct Env<'a> {
     pub soap: &'a dyn SoapTransport,
+    /// Video RTSP: el plan B de las cámaras sin ONVIF (FR-021) abre rutas conocidas.
+    pub video: &'a dyn VideoSource,
     pub clock: &'a dyn Clock,
     pub rng: &'a mut dyn Rng,
     pub protector: &'a dyn SecretProtector,
     pub storage: &'a dyn ConfigStorage,
+}
+
+/// Valida las credenciales por ONVIF; si la cámara no habla ONVIF (`Unreachable` o `ProtocolError`),
+/// prueba rutas RTSP conocidas (FR-021). Los demás errores de ONVIF no activan el plan B.
+fn inspect_or_probe(
+    env: &mut Env,
+    service_url: &str,
+    creds: &Credentials,
+) -> Result<StreamSelection, CameraError> {
+    match inspect_camera(env.soap, env.clock, env.rng, service_url, creds) {
+        Err(CameraError::Unreachable | CameraError::ProtocolError) => {
+            probe_rtsp_paths(env.video, service_url, creds)
+        }
+        other => other,
+    }
 }
 
 /// Pantalla con la que arranca la app.
@@ -255,14 +275,8 @@ impl Store {
         if existing.is_none() && self.cameras.len() >= MAX_CAMERAS {
             return Err(StoreError::LimitReached);
         }
-        let streams = inspect_camera(
-            env.soap,
-            env.clock,
-            env.rng,
-            &discovered.service_url,
-            &creds,
-        )
-        .map_err(StoreError::Camera)?;
+        let streams =
+            inspect_or_probe(env, &discovered.service_url, &creds).map_err(StoreError::Camera)?;
         let name = CameraName::parse(&discovered.display_name).map_err(StoreError::InvalidName)?;
         let snapshot = self.cameras.clone();
         match existing {
@@ -294,14 +308,8 @@ impl Store {
         env: &mut Env,
     ) -> Result<(), StoreError> {
         let index = self.index_of(id)?;
-        inspect_camera(
-            env.soap,
-            env.clock,
-            env.rng,
-            &self.cameras[index].service_url,
-            &creds,
-        )
-        .map_err(StoreError::Camera)?;
+        inspect_or_probe(env, &self.cameras[index].service_url, &creds)
+            .map_err(StoreError::Camera)?;
         let snapshot = self.cameras.clone();
         self.cameras[index].credentials = creds;
         self.cameras[index].auth_failed = false;
@@ -367,7 +375,7 @@ mod tests {
     use super::*;
     use crate::camera::{CameraName, Codec, RtspUri, StreamSelection};
     use crate::discovery::DiscoveredCamera;
-    use crate::ports::{HttpResponse, NetError};
+    use crate::ports::{HttpResponse, NetError, StreamError, VideoStream};
     use crate::ports::{IoError, SecretError};
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
@@ -566,6 +574,15 @@ mod tests {
         );
     }
 
+    /// Sin video RTSP: toda apertura falla.
+    struct NoVideo;
+
+    impl VideoSource for NoVideo {
+        fn open(&self, _: &RtspUri, _: &Credentials) -> Result<Box<dyn VideoStream>, StreamError> {
+            Err(StreamError::Unreachable)
+        }
+    }
+
     /// Puertos que los casos de uso del almacén no deben tocar en estas pruebas.
     struct NoSoap;
 
@@ -617,6 +634,7 @@ mod tests {
         let mut rng = CountingRng(0);
         let mut env = Env {
             soap: &NoSoap,
+            video: &NoVideo,
             clock: &FixedClock(Instant::now()),
             rng: &mut rng,
             protector: &XorProtector,
@@ -743,7 +761,7 @@ mod tests {
             let xml = if body.contains("GetSystemDateAndTime") {
                 "<r><Hour>14</Hour><Minute>30</Minute><Second>0</Second><Year>2024</Year><Month>3</Month><Day>9</Day></r>"
             } else if body.contains("GetDeviceInformation") {
-                "<r><Model>M</Model><SerialNumber>S</SerialNumber></r>"
+                "<GetDeviceInformationResponse><Model>M</Model><SerialNumber>S</SerialNumber></GetDeviceInformationResponse>"
             } else if body.contains("GetProfiles") {
                 "<r><Profiles token=\"p\"><Encoding>H264</Encoding><Width>640</Width><Height>360</Height></Profiles></r>"
             } else {
@@ -777,6 +795,7 @@ mod tests {
         let clock = FixedClock(Instant::now());
         let mut env = Env {
             soap: camera,
+            video: &NoVideo,
             clock: &clock,
             rng: &mut rng,
             protector: &XorProtector,
@@ -926,5 +945,162 @@ mod tests {
 
         assert_eq!(initial_screen(&with_one), InitialScreen::LiveView);
         assert_eq!(initial_screen(&empty), InitialScreen::Welcome);
+    }
+
+    /// Cámara sin ONVIF: el servicio SOAP responde algo o nada, y el video abre solo en las rutas dadas.
+    struct SoapOf(Result<u16, NetError>);
+
+    impl SoapTransport for SoapOf {
+        fn post(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+            _: Duration,
+        ) -> Result<HttpResponse, NetError> {
+            self.0.clone().map(|status| HttpResponse {
+                status,
+                body: "<a></b>".to_string(),
+                www_authenticate: None,
+            })
+        }
+    }
+
+    struct VideoOn {
+        paths: Vec<&'static str>,
+        opens: Cell<usize>,
+    }
+
+    impl VideoOn {
+        fn yoosee() -> Self {
+            VideoOn {
+                paths: vec!["/onvif1", "/onvif2"],
+                opens: Cell::new(0),
+            }
+        }
+    }
+
+    impl VideoSource for VideoOn {
+        fn open(
+            &self,
+            uri: &RtspUri,
+            _: &Credentials,
+        ) -> Result<Box<dyn VideoStream>, StreamError> {
+            self.opens.set(self.opens.get() + 1);
+            if self.paths.iter().any(|p| uri.as_str().ends_with(p)) {
+                Ok(Box::new(NoStream))
+            } else {
+                Err(StreamError::NotFound)
+            }
+        }
+    }
+
+    struct NoStream;
+
+    impl VideoStream for NoStream {
+        fn next_access_unit(
+            &mut self,
+            _: Duration,
+        ) -> Result<crate::ports::AccessUnit, StreamError> {
+            Err(StreamError::Closed)
+        }
+    }
+
+    fn typed_camera() -> DiscoveredCamera {
+        DiscoveredCamera {
+            device_id: DeviceId("manual:192.168.1.50:8080".to_string()),
+            display_name: "Cámara 192.168.1.50".to_string(),
+            address: std::net::Ipv4Addr::new(192, 168, 1, 50),
+            service_url: "http://192.168.1.50:8080/onvif/device_service".to_string(),
+            already_saved: false,
+        }
+    }
+
+    fn with_plan_b_env<R>(
+        soap: &SoapOf,
+        video: &VideoOn,
+        storage: &MemStorage,
+        action: impl FnOnce(&mut Env) -> R,
+    ) -> R {
+        let mut rng = CountingRng(0);
+        let clock = FixedClock(Instant::now());
+        let mut env = Env {
+            soap,
+            video,
+            clock: &clock,
+            rng: &mut rng,
+            protector: &XorProtector,
+            storage,
+        };
+        action(&mut env)
+    }
+
+    #[test]
+    fn add_camera_falls_back_to_known_rtsp_paths_when_onvif_is_unreachable_or_not_soap() {
+        for soap in [SoapOf(Err(NetError::Unreachable)), SoapOf(Ok(200))] {
+            let (video, storage) = (VideoOn::yoosee(), MemStorage::default());
+            let mut store = Store::default();
+
+            let result = with_plan_b_env(&soap, &video, &storage, |env| {
+                store.add_camera(
+                    &typed_camera(),
+                    Credentials::new("admin", PASSWORD).unwrap(),
+                    env,
+                )
+            });
+
+            assert_eq!(result, Ok(()), "{:?}", soap.0);
+            let streams = &store.cameras()[0].streams;
+            assert_eq!(streams.full_uri.as_str(), "rtsp://192.168.1.50:554/onvif1");
+            assert_eq!(streams.grid_uri.as_str(), "rtsp://192.168.1.50:554/onvif2");
+            assert_eq!(storage.writes.get(), 1);
+        }
+    }
+
+    #[test]
+    fn add_camera_does_not_probe_rtsp_when_onvif_rejects_the_credentials() {
+        let (video, storage) = (VideoOn::yoosee(), MemStorage::default());
+        let mut store = Store::default();
+
+        let result = with_plan_b_env(&SoapOf(Ok(401)), &video, &storage, |env| {
+            store.add_camera(
+                &typed_camera(),
+                Credentials::new("admin", PASSWORD).unwrap(),
+                env,
+            )
+        });
+
+        assert_eq!(
+            result,
+            Err(StoreError::Camera(CameraError::CredentialsRejected))
+        );
+        assert_eq!(video.opens.get(), 0);
+        assert!(store.cameras().is_empty());
+    }
+
+    #[test]
+    fn update_credentials_also_falls_back_to_rtsp_and_keeps_the_saved_streams() {
+        let mut saved_camera = saved("manual:192.168.1.50:8080", "Patio", "vieja");
+        saved_camera.service_url = typed_camera().service_url;
+        let mut store = store_of(vec![saved_camera]);
+        let (video, storage) = (VideoOn::yoosee(), MemStorage::default());
+
+        let result = with_plan_b_env(
+            &SoapOf(Err(NetError::Unreachable)),
+            &video,
+            &storage,
+            |env| {
+                store.update_credentials(
+                    &DeviceId("manual:192.168.1.50:8080".to_string()),
+                    Credentials::new("admin", "nueva").unwrap(),
+                    env,
+                )
+            },
+        );
+
+        assert_eq!(result, Ok(()));
+        assert!(video.opens.get() > 0);
+        assert_eq!(store.cameras()[0].credentials.password().expose(), "nueva");
+        assert_eq!(storage.writes.get(), 1);
     }
 }

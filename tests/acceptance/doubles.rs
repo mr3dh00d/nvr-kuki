@@ -147,6 +147,87 @@ impl VideoStream for FeedStream {
     }
 }
 
+/// Cámara que no tiene servicio ONVIF: toda llamada SOAP se rechaza por la red.
+pub struct NoOnvif;
+
+impl SoapTransport for NoOnvif {
+    fn post(
+        &self,
+        _url: &str,
+        _body: &str,
+        _soap_action: Option<&str>,
+        _timeout: Duration,
+    ) -> Result<HttpResponse, NetError> {
+        Err(NetError::Unreachable)
+    }
+}
+
+/// Cámara sin ONVIF que solo habla RTSP: exige usuario y contraseña, y cada ruta tiene un destino
+/// (H.264, otro códec o ninguna). Cuenta las aperturas; no conoce la lógica de sondeo.
+pub struct FakeRtsp {
+    pub username: String,
+    pub password: String,
+    /// Falso: el puerto 554 está cerrado.
+    pub port_open: bool,
+    /// Rutas con video H.264.
+    pub h264_paths: Vec<String>,
+    /// Rutas con video en otro códec.
+    pub other_codec_paths: Vec<String>,
+    /// URI de cada apertura, en orden.
+    pub opens: RefCell<Vec<String>>,
+}
+
+impl FakeRtsp {
+    /// Ninguna ruta existe (y las credenciales no importan).
+    pub fn none() -> Self {
+        FakeRtsp::with_video_on("admin", "clave-Secreta", &[])
+    }
+
+    pub fn with_video_on(username: &str, password: &str, paths: &[&str]) -> Self {
+        FakeRtsp {
+            username: username.to_string(),
+            password: password.to_string(),
+            port_open: true,
+            h264_paths: paths.iter().map(|p| p.to_string()).collect(),
+            other_codec_paths: Vec::new(),
+            opens: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+struct ClosedStream;
+
+impl VideoStream for ClosedStream {
+    fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
+        Err(StreamError::Closed)
+    }
+}
+
+impl VideoSource for FakeRtsp {
+    fn open(
+        &self,
+        uri: &RtspUri,
+        creds: &Credentials,
+    ) -> Result<Box<dyn VideoStream>, StreamError> {
+        self.opens.borrow_mut().push(uri.as_str().to_string());
+        if !self.port_open {
+            return Err(StreamError::Unreachable);
+        }
+        if creds.username() != self.username || creds.password().expose() != self.password {
+            return Err(StreamError::CredentialsRejected);
+        }
+        let rest = uri.as_str().split_once("://").unwrap().1;
+        let path = &rest[rest.find('/').unwrap()..];
+        if self.other_codec_paths.iter().any(|p| p == path) {
+            return Err(StreamError::UnsupportedCodec);
+        }
+        if self.h264_paths.iter().any(|p| p == path) {
+            return Ok(Box::new(ClosedStream));
+        }
+        Err(StreamError::NotFound)
+    }
+}
+
 /// Decodificador falso: cada unidad de acceso da un cuadro RGBA de 2x2.
 pub struct FakeDecoder;
 

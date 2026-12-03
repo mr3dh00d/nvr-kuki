@@ -374,4 +374,4 @@ Contrato: `contracts/onvif-usage.md` §1c.
 - [x] T139 [US1] [A41] [A42] Tests de aceptación en `tests/acceptance/us1_discovery.rs`
 - [x] T140 Mutación de los archivos tocados sin `MISSED` nuevos, suite y lint en verde
 - [x] T141 [U177] [U178] Una respuesta HTTP no 2xx o sin `GetDeviceInformationResponse` (servidor web sin ONVIF) es `ProtocolError`, para que active el plan B, en `crates/nvr-domain/src/onvif.rs`
-- [x] T142 [U179] Icono de la app: ventana (`crates/nvr-app/src/icon.rs`) y `.exe` (`crates/nvr-app/build.rs` + `assets/kuki.ico`), generado con `scripts/make-icon.sh <logo.svg>`
+- [x] T142 [U179] Icono de la app: ventana (`crates/nvr-app/src/icon.rs`) y `.exe` (`crates/nvr-app/build.rs` + `assets/kuki.ico`), generados con `assets/logo/build_icons.py` desde la mascota (`assets/logo/`)

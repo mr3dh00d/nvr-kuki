@@ -1871,3 +1871,16 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - suite verde (259), lint limpio, build release OK (+80 KB).
 - commit: este
 
+## Cycle 218: U179 (T142) icono de la app, corrección
+
+- contexto: dos sesiones trabajaron en paralelo sobre el mismo árbol. El commit 555960e quedó con un `icon.rs` que
+  tenía solo los tests (fase roja de la otra sesión) y sin `window_icon`; el test del ciclo 217
+  (`the_window_icon_is_a_64px_rgba_image_with_a_transparent_corner_and_an_opaque_center`) no llegó al commit. Ese
+  commit no compila los tests de `nvr-app`.
+- tests: `icon::tests::window_icon_is_a_square_rgba_image`, `icon::tests::window_icon_has_transparent_corner_and_opaque_center`
+- red: `error[E0425]: cannot find function \`window_icon\` in this scope` (visto antes del commit 555960e)
+- green: `window_icon` decodifica el PNG incrustado `crates/nvr-app/assets/kuki-window.png` con
+  `eframe::icon_data::from_png_bytes` (ya dependencia de eframe, sin crates nuevos). Íconos finales generados con
+  `assets/logo/build_icons.py`: el `.ico` usa una versión simplificada de la mascota en 16/24/32 px y la completa
+  en 48–256 px; se quitan `kuki-64.rgba`, `kuki-256.png` y `scripts/make-icon.sh`.
+- commit: este

@@ -1305,3 +1305,13 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - refactor: none needed
 - commit: none (lead commits after review)
 - Mutacion final: 352 mutantes, 315 caught, 0 missed, 34 unviable, 3 timeouts (los mismos 3 conocidos). Suite 167 passed (111 dominio + 36 aceptacion). T088, T076, T077, T079 hechos.
+
+## Cycle 149: U126 el fps objetivo reducido descarta cuadros antes de RGBA y del sink (T109; FR-018, EC-5)
+
+- test: `session::tests::at_a_reduced_fps_a_frame_before_the_interval_is_decoded_but_not_converted_or_delivered` (10 fps: a 99 ms del ultimo entregado se descarta, a 100 ms exactos pasa; el contador del doble separa `decode` de `decode_skipping`), `at_15_fps_every_frame_is_delivered_even_if_it_comes_before_the_interval` (caracterizacion) e integracion `rtsp_decode::skipping_decodes_keeps_the_inter_frame_references_so_the_last_frame_is_identical`
+- decision de puerto: `FrameDecoder::decode_skipping(&mut self, &AccessUnit) -> Result<(), DecodeError>` (decodifica sin convertir a RGBA); es el cambio minimo y no rompe `decode` (U97). Solo se descarta con el fps reducido (`load_reduced`); a 15 fps se entrega todo. Intervalo medido con `Clock::now()` desde el ultimo cuadro entregado; `contracts/domain-ports.md` actualizado.
+- red: `left: 2 right: 1` ("a 99 ms del ultimo entregado: descartado", `session.rs:770`), con `decode_skipping` provisional por defecto en el trait.
+- green: `CameraSession.last_delivered` + `is_due`; `read_stream` usa `decode_skipping` si no toca. Suite verde. Tests de 15 fps e integracion pasaron de inmediato (caracterizan).
+- refactor: se quita el default de `decode_skipping` y se implementa en `OpenH264Decoder` (sin write_rgba8), `FakeDecoder` y `SlowDecoder`. Suite, lint verdes.
+- commit: none (lead commits after review)
+- Mutacion final: 357 mutantes, 319 caught, 0 missed, 35 unviable, 3 timeouts (los 3 conocidos).

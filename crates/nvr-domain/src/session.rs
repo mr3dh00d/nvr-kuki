@@ -64,6 +64,8 @@ pub struct CameraSession {
     target_fps: u32,
     /// Duración de las últimas decodificaciones (ventana móvil).
     decode_times: VecDeque<Duration>,
+    /// Cuándo llegó la unidad del último cuadro entregado al sink.
+    last_delivered: Option<Instant>,
 }
 
 impl CameraSession {
@@ -87,6 +89,7 @@ impl CameraSession {
             failures: 0,
             target_fps: MAX_FPS,
             decode_times: VecDeque::new(),
+            last_delivered: None,
         }
     }
 
@@ -178,11 +181,17 @@ impl CameraSession {
     fn read_stream(&mut self, mut stream: Box<dyn VideoStream>, env: &mut SessionEnv) {
         match stream.next_access_unit(READ_TIMEOUT) {
             Ok(unit) => {
-                self.last_data = env.clock.now();
-                let started = env.clock.now();
-                let decoded = env.decoder.decode(&unit);
-                self.record_decode_time(env.clock.now() - started);
+                let arrived = env.clock.now();
+                self.last_data = arrived;
+                let deliver = self.is_due(arrived);
+                let decoded = if deliver {
+                    env.decoder.decode(&unit)
+                } else {
+                    env.decoder.decode_skipping(&unit).map(|()| None)
+                };
+                self.record_decode_time(env.clock.now() - arrived);
                 if let Ok(Some(frame)) = decoded {
+                    self.last_delivered = Some(arrived);
                     (env.sink)(frame);
                     self.status = CameraStatus::Live;
                     self.failures = 0;
@@ -193,6 +202,17 @@ impl CameraSession {
                 self.stream = Some(stream);
             }
             Err(error) => self.fail(error, env),
+        }
+    }
+
+    /// Con el fps reducido, un cuadro solo se entrega si pasó al menos 1 / fps desde el último
+    /// entregado; sin reducción se entregan todos (FR-018).
+    fn is_due(&self, now: Instant) -> bool {
+        match self.last_delivered {
+            Some(last) if self.load_reduced() => {
+                now.duration_since(last) >= Duration::from_secs(1) / self.target_fps
+            }
+            _ => true,
         }
     }
 
@@ -337,14 +357,34 @@ mod tests {
     struct ScriptDecoder(
         VecDeque<Result<Option<Frame>, DecodeError>>,
         Option<(Rc<TestClock>, Duration)>,
+        Skipped,
     );
+
+    /// Cuántas unidades se decodificaron sin convertir a RGBA, y cuántas con conversión.
+    #[derive(Default)]
+    struct Skipped {
+        skipped: usize,
+        converted: usize,
+    }
 
     impl FrameDecoder for ScriptDecoder {
         fn decode(&mut self, _unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
             if let Some((clock, cost)) = &self.1 {
                 clock.sleep(*cost);
             }
+            self.2.converted += 1;
             self.0.pop_front().unwrap_or_else(|| Ok(Some(frame())))
+        }
+
+        fn decode_skipping(&mut self, _unit: &AccessUnit) -> Result<(), DecodeError> {
+            if let Some((clock, cost)) = &self.1 {
+                clock.sleep(*cost);
+            }
+            self.2.skipped += 1;
+            self.0
+                .pop_front()
+                .unwrap_or_else(|| Ok(Some(frame())))
+                .map(|_| ())
         }
     }
 
@@ -366,7 +406,7 @@ mod tests {
                     attempts: RefCell::new(attempts.into()),
                     opened: RefCell::new(Vec::new()),
                 },
-                decoder: ScriptDecoder(VecDeque::new(), None),
+                decoder: ScriptDecoder(VecDeque::new(), None, Skipped::default()),
                 clock: Rc::new(TestClock {
                     start: Instant::now(),
                     elapsed: Cell::new(Duration::ZERO),
@@ -725,5 +765,61 @@ mod tests {
             5,
             "5 fps es el piso"
         );
+    }
+
+    /// Una sesión que ya bajó a 10 fps (presupuesto de 100 ms) y decodifica sin costo desde ahí.
+    fn rig_at_10_fps() -> Rig {
+        let mut rig = Rig::new(vec![Ok((0..64).map(|_| Ok(unit())).collect())]);
+        rig.decode_costs(Duration::from_millis(67));
+        for _ in 0..9 {
+            rig.step();
+        }
+        assert_eq!(rig.session.target_fps(), 10);
+        rig.decode_costs(Duration::ZERO);
+        rig.decoder.2 = Skipped::default();
+        rig.frames.clear();
+        rig.clock.sleep(Duration::from_secs(1));
+        rig
+    }
+
+    #[test]
+    fn at_a_reduced_fps_a_frame_before_the_interval_is_decoded_but_not_converted_or_delivered() {
+        let ms = Duration::from_millis;
+        let mut rig = rig_at_10_fps();
+
+        rig.step();
+        rig.clock.sleep(ms(99));
+        rig.step();
+        assert_eq!(
+            rig.frames.len(),
+            1,
+            "a 99 ms del ultimo entregado: descartado"
+        );
+        assert_eq!(rig.decoder.2.skipped, 1, "igual se decodifica");
+        assert_eq!(rig.decoder.2.converted, 1, "sin conversion a RGBA");
+
+        rig.clock.sleep(ms(1));
+        rig.step();
+        assert_eq!(
+            rig.frames.len(),
+            2,
+            "a 100 ms exactos del ultimo entregado: pasa"
+        );
+        assert_eq!(rig.decoder.2.skipped, 1);
+    }
+
+    #[test]
+    fn at_15_fps_every_frame_is_delivered_even_if_it_comes_before_the_interval() {
+        let mut rig = Rig::new(vec![Ok((0..10).map(|_| Ok(unit())).collect())]);
+        rig.step();
+
+        for _ in 0..10 {
+            rig.clock.sleep(Duration::from_millis(66));
+            rig.step();
+        }
+
+        assert_eq!(rig.session.target_fps(), 15);
+        assert_eq!(rig.frames.len(), 10);
+        assert_eq!(rig.decoder.2.skipped, 0);
     }
 }

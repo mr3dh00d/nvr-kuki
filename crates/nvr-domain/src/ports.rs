@@ -93,6 +93,10 @@ pub trait VideoStream {
 /// Decodificador: el dominio solo ve cuadros RGBA.
 pub trait FrameDecoder {
     fn decode(&mut self, unit: &AccessUnit) -> Result<Option<Frame>, DecodeError>;
+
+    /// Decodifica sin convertir a RGBA: mantiene las dependencias entre cuadros H.264 pero no
+    /// entrega imagen (FR-018: cuadros descartados por el fps objetivo).
+    fn decode_skipping(&mut self, unit: &AccessUnit) -> Result<(), DecodeError>;
 }
 
 /// Protección de contraseñas en reposo (DPAPI en Windows).

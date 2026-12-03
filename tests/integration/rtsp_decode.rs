@@ -265,3 +265,24 @@ fn the_rtsp_source_reports_rejected_credentials() {
     drop(source);
     let _ = server.join();
 }
+
+#[test]
+fn skipping_decodes_keeps_the_inter_frame_references_so_the_last_frame_is_identical() {
+    let units: Vec<AccessUnit> = access_units(CLIP).into_iter().map(AccessUnit).collect();
+    let (last, earlier) = units.split_last().unwrap();
+    let mut full = OpenH264Decoder::new().unwrap();
+    let expected = earlier
+        .iter()
+        .map(|unit| full.decode(unit).unwrap())
+        .last()
+        .and_then(|_| full.decode(last).unwrap())
+        .expect("el ultimo cuadro se decodifica");
+
+    let mut skipping = OpenH264Decoder::new().unwrap();
+    for unit in earlier {
+        skipping.decode_skipping(unit).unwrap();
+    }
+    let actual = skipping.decode(last).unwrap().expect("el ultimo cuadro");
+
+    assert_eq!(actual, expected);
+}

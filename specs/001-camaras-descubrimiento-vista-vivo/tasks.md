@@ -232,6 +232,7 @@ error del dominio pasan la revisión de texto (español, sin códigos ni contras
 
 - [x] T088 Test de aceptación EC-5/FR-018: con decodificación por encima del presupuesto la sesión baja el fps e informa la reducción, en `tests/acceptance/us3_live_view.rs` [A24]
 - [x] T076 Test unitario + degradación de carga: si el tiempo medio de decodificación supera el presupuesto, bajar el fps objetivo e informar en la UI (FR-018, research R6) en `crates/nvr-domain/src/session.rs` y `crates/nvr-app/src/screens/grid.rs` [U76] [U77]
+- [x] T109 Test unitario + aplicar el fps objetivo: descartar antes de la conversión YUV→RGBA y del sink los cuadros que llegan antes del intervalo 1/fps, en `crates/nvr-domain/src/session.rs` y `crates/nvr-infra/src/h264.rs` [U126]
 - [x] T077 [P] Verificar que no hay tráfico a internet ni telemetría: revisión de dependencias y test de que los transportes solo aceptan destinos LAN (FR-019) en `tests/acceptance/privacy.rs` [A32]
 - [x] T078 Ejecutar `docker compose run --rm dev cargo mutants -p nvr-domain` y agregar tests hasta alcanzar ≥ 80 % (constitución V)
 - [x] T079 [P] Servicio `build` de `compose.yaml` que genera `target/x86_64-pc-windows-gnu/release/nvr-kuki.exe` en release con LTO, y medir el tamaño (objetivo ≲ 15 MB) y registrarlo en `specs/001-camaras-descubrimiento-vista-vivo/research.md`

@@ -246,6 +246,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U98 | El registro reemplaza usuario y contraseña de una URL RTSP por `***` | FR-008 | example | DONE | `logging::tests::user_and_password_of_an_rtsp_url_are_replaced_by_stars` |
 | U99 | El registro rota al superar 1 MB y conserva como máximo 3 archivos | INV: logs acotados (research R7b) | example | DONE | `log_rotation::log_rotates_past_the_limit_and_keeps_at_most_three_files` |
 | U108 | `RotatingFile::append` nunca escribe credenciales de URLs (agregado: une U98 con el archivo) | FR-008 | example | DONE | `log_rotation::appended_lines_never_contain_url_credentials` |
+| U126 | Con fps objetivo reducido, solo se convierten a RGBA y se entregan al sink los cuadros que respetan el intervalo 1/fps; los demás se decodifican (dependencias H.264) pero se descartan (agregado en revisión: reportar el fps no reducía la carga) | FR-018, EC-5 | example | DONE | |
 
 ## Invariants and edge cases still to place
 

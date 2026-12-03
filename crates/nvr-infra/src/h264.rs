@@ -31,4 +31,11 @@ impl FrameDecoder for OpenH264Decoder {
             rgba,
         }))
     }
+
+    fn decode_skipping(&mut self, unit: &AccessUnit) -> Result<(), DecodeError> {
+        self.decoder
+            .decode(&unit.0)
+            .map(|_| ())
+            .map_err(|_| DecodeError)
+    }
 }

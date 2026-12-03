@@ -151,6 +151,10 @@ impl FrameDecoder for FakeDecoder {
             rgba: vec![0x80; 16],
         }))
     }
+
+    fn decode_skipping(&mut self, _unit: &AccessUnit) -> Result<(), DecodeError> {
+        Ok(())
+    }
 }
 
 /// Decodificador lento: cada cuadro consume `cost` del reloj simulado.
@@ -172,6 +176,11 @@ impl FrameDecoder for SlowDecoder {
     fn decode(&mut self, unit: &AccessUnit) -> Result<Option<Frame>, DecodeError> {
         self.clock.sleep(self.cost);
         FakeDecoder.decode(unit)
+    }
+
+    fn decode_skipping(&mut self, unit: &AccessUnit) -> Result<(), DecodeError> {
+        self.clock.sleep(self.cost);
+        FakeDecoder.decode_skipping(unit)
     }
 }
 

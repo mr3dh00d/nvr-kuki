@@ -1750,3 +1750,66 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - `cargo mutants -p nvr-domain --file crates/nvr-domain/src/onvif.rs`: 162 mutantes, 157 caught, 5 unviable, 0 missed, 0 timeout. No hizo falta ningun test nuevo.
 - suite `cargo test --locked --workspace` en verde (118 dominio, 39 aceptacion, 17 integracion); lint limpio.
 - commit: none (lead commits after review)
+
+## Cycle 203: U162 (T131) camera_from_address: puerto por defecto, explicito y espacios
+
+- test: `discovery::tests::an_address_becomes_a_camera_with_default_or_explicit_port_and_trimmed_spaces`
+- red: `discovery.rs:281:62: called Result::unwrap() on an Err value: Invalid` (stub que siempre devolvia Invalid)
+- green: parseo de `A.B.C.D[:puerto]`, URL sin `:80`, id `manual:` y nombre `Camara A.B.C.D`
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 204: U163 (T131) entrada invalida
+
+- test: `discovery::tests::text_that_is_not_an_ipv4_with_an_optional_valid_port_is_invalid`
+- red: `discovery.rs:324:13: assertion left == right failed: "192.168.1.50:0" left: Ok(...) right: Err(Invalid)` (el resto de casos ya los cubria el parseo del ciclo 203)
+- green: puerto 0 es invalido; bordes 255 / puerto 1 / 65535 aceptados, 256 / 65536 rechazados
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 205: U164 (T131) fuera de la LAN
+
+- test: `discovery::tests::public_loopback_and_unspecified_addresses_are_outside_the_lan`
+- red: `discovery.rs:341:13: assertion left == right failed: 8.8.8.8 left: Ok(...) right: Err(OutsideLan)`
+- green: `is_lan_address` antes de construir la camara; el formato se valida antes que la LAN
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 206: U165 (T131) ya guardada
+
+- test: `discovery::tests::an_address_already_saved_is_marked_by_id_or_by_host`
+- red: `discovery.rs:361:9: assertion failed` (`already_saved` siempre false)
+- green: marca por mismo `device_id` o mismo host de la URL de servicio guardada (nuevo `url_host`)
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 207: U166 (T132) mensajes en español
+
+- test: `messages::tests::address_errors_have_spanish_messages_with_a_suggested_action`, `messages::tests::the_no_cameras_message_mentions_adding_by_ip`
+- red: `messages.rs:200:13: panicked` (stub vacio) y `messages.rs:216:9: panicked` (el aviso no mencionaba "Agregar por IP")
+- green: `address_message` y la frase extra en `discovery_message(NoCameras)`
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 208: U167 (T133) pantalla de busqueda
+
+- test: `screens::search::tests::a_valid_address_is_picked_like_the_add_button_and_clears_the_message`, `an_invalid_or_public_address_shows_its_message_and_picks_nothing`, `an_address_already_saved_says_so_and_picks_nothing`
+- red: `search.rs:397:43: called Option::unwrap/expect on None` (no se elegia nada); `assertion left == right failed left: None right: Some("La dirección no es válida...")`; `left: None right: Some("Esa cámara ya está agregada.")`
+- green: `SearchScreen::submit_address` (decision pura, dibujo delgado: campo + boton "Agregar por IP"); `App::update` pasa `set_saved_services`. Bienvenida sin cambios (ya lleva a la busqueda).
+- refactor: dos bloques `try_lock` de `app.rs` unidos
+- commit: none (lead commits after review)
+
+## Cycle 209: A39, A40 (T134) aceptacion
+
+- test: `us1_discovery::a_camera_typed_by_ip_is_added_with_its_manual_id_and_derived_service_url`, `us1_discovery::an_invalid_or_public_address_is_rejected_in_spanish_and_nothing_goes_on_the_network`; `FakeCamera` registra ahora la URL (`urls`).
+- red (retroactivo, produccion ya en verde; mutante: ruta `/onvif/device_servic`): `us1_discovery.rs:251:5: panicked` (A39); mutante `if false` en lugar de `is_lan_address`: `us1_discovery.rs:288:9: assertion left == right failed: 8.8.8.8 left: Ok(()) right: Err(OutsideLan)` (A40)
+- green: mutantes revertidos
+- refactor: none
+- commit: none (lead commits after review)
+
+## Cycle 210: T135 mutacion
+
+- `cargo mutants -p nvr-domain` (`discovery.rs`, `messages.rs`): 67 mutantes, 58 caught, 7 unviable, 2 timeout (`percent_decode`, previos), 0 missed.
+- `cargo mutants -p nvr-app` (`screens/search.rs`): 30 mutantes, 25 caught, 4 unviable, 1 missed: `SearchScreen::ui` -> `()` (dibujo egui puro).
+- suite verde (124 dominio, 41 aceptacion, 38 app, 17 integracion); lint limpio.
+- commit: none (lead commits after review)

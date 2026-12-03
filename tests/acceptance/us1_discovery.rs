@@ -4,12 +4,16 @@ use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use nvr_domain::camera::Credentials;
 use nvr_domain::camera::DeviceId;
-use nvr_domain::discovery::{discover_cameras, DiscoveryOutcome, DiscoveryProgress};
-use nvr_domain::messages::{discovery_message, user_message};
+use nvr_domain::discovery::{
+    camera_from_address, discover_cameras, AddressError, DiscoveryOutcome, DiscoveryProgress,
+};
+use nvr_domain::messages::{address_message, discovery_message, user_message};
 use nvr_domain::ports::{CameraError, NetError, RawReply};
+use nvr_domain::store::{Env, Store};
 
-use crate::doubles::{FakeDiscovery, FakeRng};
+use crate::doubles::{FakeCamera, FakeClock, FakeDiscovery, FakeProtector, FakeRng, MemoryStorage};
 
 const IFACE_A: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
 const IFACE_B: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 10);
@@ -214,4 +218,88 @@ fn replies_outside_the_lan_or_malformed_are_discarded() {
 
     assert_eq!(cameras.len(), 1);
     assert_eq!(cameras[0].device_id.0, ID_PATIO);
+}
+
+#[test]
+fn a_camera_typed_by_ip_is_added_with_its_manual_id_and_derived_service_url() {
+    let camera = FakeCamera::new("admin", "clave-Secreta");
+    let (clock, mut rng, protector, storage) = (
+        FakeClock::new(),
+        FakeRng(3),
+        FakeProtector,
+        MemoryStorage::default(),
+    );
+    let mut env = Env {
+        soap: &camera,
+        clock: &clock,
+        rng: &mut rng,
+        protector: &protector,
+        storage: &storage,
+    };
+    let mut store = Store::default();
+
+    let typed = camera_from_address("192.168.1.50:8080", &[]).expect("direccion valida");
+    let result = store.add_camera(
+        &typed,
+        Credentials::new("admin", "clave-Secreta").unwrap(),
+        &mut env,
+    );
+
+    assert_eq!(result, Ok(()));
+    let urls = camera.urls.borrow();
+    assert!(!urls.is_empty());
+    assert!(
+        urls.iter()
+            .any(|u| u == "http://192.168.1.50:8080/onvif/device_service"),
+        "{urls:?}"
+    );
+    let saved = &store.cameras()[0];
+    assert_eq!(saved.device_id.0, "manual:192.168.1.50:8080");
+    assert_eq!(saved.name.as_str(), "Cámara 192.168.1.50");
+    assert_eq!(
+        saved.service_url,
+        "http://192.168.1.50:8080/onvif/device_service"
+    );
+}
+
+#[test]
+fn an_invalid_or_public_address_is_rejected_in_spanish_and_nothing_goes_on_the_network() {
+    let camera = FakeCamera::new("admin", "clave-Secreta");
+    let (clock, mut rng, protector, storage) = (
+        FakeClock::new(),
+        FakeRng(3),
+        FakeProtector,
+        MemoryStorage::default(),
+    );
+    let mut env = Env {
+        soap: &camera,
+        clock: &clock,
+        rng: &mut rng,
+        protector: &protector,
+        storage: &storage,
+    };
+    let mut store = Store::default();
+    for (input, error) in [
+        ("8.8.8.8", AddressError::OutsideLan),
+        ("camara-del-patio", AddressError::Invalid),
+        ("192.168.1.50:70000", AddressError::Invalid),
+    ] {
+        // el mismo flujo que la pantalla: solo una direccion aceptada llega a la camara
+        let outcome = camera_from_address(input, &[]).map(|typed| {
+            store.add_camera(
+                &typed,
+                Credentials::new("admin", "clave-Secreta").unwrap(),
+                &mut env,
+            )
+        });
+        assert_eq!(outcome.map(|_| ()), Err(error), "{input}");
+        let text = address_message(error);
+        assert!(
+            text.contains("Revisa") || text.contains("Verifica"),
+            "{text}"
+        );
+    }
+    assert!(camera.requests.borrow().is_empty());
+    assert!(camera.urls.borrow().is_empty());
+    assert!(store.cameras().is_empty());
 }

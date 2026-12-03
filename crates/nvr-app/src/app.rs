@@ -83,6 +83,13 @@ impl eframe::App for App {
                     .map(|c| c.device_id.clone())
                     .collect(),
             );
+            self.search.set_saved_services(
+                store
+                    .cameras()
+                    .iter()
+                    .map(|c| (c.device_id.clone(), c.service_url.clone()))
+                    .collect(),
+            );
         }
         if let Some(camera) = self.search.take_picked() {
             self.credentials.begin_add(camera);

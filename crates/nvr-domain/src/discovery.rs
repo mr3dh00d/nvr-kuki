@@ -69,6 +69,56 @@ pub fn parse_reply(reply: &RawReply) -> Result<DiscoveredCamera, ReplyError> {
     })
 }
 
+/// Por qué no se acepta una dirección escrita por el usuario (FR-020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressError {
+    Invalid,
+    OutsideLan,
+}
+
+/// Cámara a partir de una dirección escrita (`A.B.C.D[:puerto]`); no toca la red.
+pub fn camera_from_address(
+    input: &str,
+    saved: &[(DeviceId, String)],
+) -> Result<DiscoveredCamera, AddressError> {
+    let (host, port) = match input.trim().split_once(':') {
+        Some((host, port)) => (
+            host,
+            port.parse::<u16>().map_err(|_| AddressError::Invalid)?,
+        ),
+        None => (input.trim(), 80),
+    };
+    if port == 0 {
+        return Err(AddressError::Invalid);
+    }
+    let address: Ipv4Addr = host.parse().map_err(|_| AddressError::Invalid)?;
+    if !is_lan_address(address) {
+        return Err(AddressError::OutsideLan);
+    }
+    let device_id = DeviceId(format!("manual:{address}:{port}"));
+    let address_text = address.to_string();
+    let already_saved = saved
+        .iter()
+        .any(|(id, url)| *id == device_id || url_host(url) == Some(address_text.as_str()));
+    let authority = if port == 80 {
+        address.to_string()
+    } else {
+        format!("{address}:{port}")
+    };
+    Ok(DiscoveredCamera {
+        device_id,
+        display_name: format!("Cámara {address}"),
+        address,
+        service_url: format!("http://{authority}/onvif/device_service"),
+        already_saved,
+    })
+}
+
+/// Host de una URL `esquema://host[:puerto]/…`.
+fn url_host(url: &str) -> Option<&str> {
+    url.split_once("://")?.1.split(['/', ':']).next()
+}
+
 /// Primera URL de `XAddrs` cuyo host es una IPv4 de la LAN.
 pub(crate) fn first_lan_service(xaddrs: &str) -> Option<(String, Ipv4Addr)> {
     xaddrs.split_whitespace().find_map(|url| {
@@ -259,6 +309,128 @@ mod tests {
 
     fn reply_from(source: Ipv4Addr, payload: String) -> RawReply {
         RawReply { source, payload }
+    }
+
+    #[test]
+    fn an_address_becomes_a_camera_with_default_or_explicit_port_and_trimmed_spaces() {
+        let plain = camera_from_address("192.168.1.50", &[]).unwrap();
+        assert_eq!(plain.service_url, CAM_URL);
+        assert_eq!(
+            plain.device_id,
+            DeviceId("manual:192.168.1.50:80".to_string())
+        );
+        assert_eq!(plain.display_name, "Cámara 192.168.1.50");
+        assert_eq!(plain.address, CAM_IP);
+        assert!(!plain.already_saved);
+
+        let ported = camera_from_address("  192.168.1.50:8080\t", &[]).unwrap();
+        assert_eq!(
+            ported.service_url,
+            "http://192.168.1.50:8080/onvif/device_service"
+        );
+        assert_eq!(
+            ported.device_id,
+            DeviceId("manual:192.168.1.50:8080".to_string())
+        );
+        let explicit_80 = camera_from_address("192.168.1.50:80", &[]).unwrap();
+        assert_eq!(explicit_80.service_url, CAM_URL, "sin :80 explicito");
+    }
+
+    #[test]
+    fn text_that_is_not_an_ipv4_with_an_optional_valid_port_is_invalid() {
+        for bad in [
+            "",
+            "   ",
+            "camara",
+            "192.168.1",
+            "192.168.1.256",
+            "192.168.1.50.7",
+            "192.168.1.50:",
+            "192.168.1.50:abc",
+            "192.168.1.50:0",
+            "192.168.1.50:65536",
+            "192.168.1.50:80:90",
+            "192.168.1.50:-1",
+        ] {
+            assert_eq!(
+                camera_from_address(bad, &[]),
+                Err(AddressError::Invalid),
+                "{bad:?}"
+            );
+        }
+        assert!(
+            camera_from_address("192.168.1.255", &[]).is_ok(),
+            "octeto 255"
+        );
+        assert!(
+            camera_from_address("192.168.1.50:1", &[]).is_ok(),
+            "puerto 1"
+        );
+        assert!(
+            camera_from_address("192.168.1.50:65535", &[]).is_ok(),
+            "puerto 65535"
+        );
+    }
+
+    #[test]
+    fn public_loopback_and_unspecified_addresses_are_outside_the_lan() {
+        for outside in ["8.8.8.8", "127.0.0.1", "0.0.0.0", "172.32.0.1", "11.0.0.1"] {
+            assert_eq!(
+                camera_from_address(outside, &[]),
+                Err(AddressError::OutsideLan),
+                "{outside}"
+            );
+        }
+        for inside in [
+            "192.168.1.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "172.31.255.254",
+            "169.254.1.1",
+        ] {
+            assert!(camera_from_address(inside, &[]).is_ok(), "{inside}");
+        }
+        assert_eq!(
+            camera_from_address("8.8.8.8:0", &[]),
+            Err(AddressError::Invalid),
+            "el formato se valida antes que la red"
+        );
+    }
+
+    #[test]
+    fn an_address_already_saved_is_marked_by_id_or_by_host() {
+        let id = |text: &str| DeviceId(text.to_string());
+        let by_id = [(id("manual:192.168.1.50:80"), "http://otra/x".to_string())];
+        assert!(
+            camera_from_address("192.168.1.50", &by_id)
+                .unwrap()
+                .already_saved
+        );
+
+        let by_host = [(
+            id("urn:uuid:1"),
+            "http://192.168.1.50:8000/onvif/device_service".to_string(),
+        )];
+        assert!(
+            camera_from_address("192.168.1.50:8080", &by_host)
+                .unwrap()
+                .already_saved
+        );
+
+        let other = [(
+            id("urn:uuid:2"),
+            "http://192.168.1.5/onvif/device_service".to_string(),
+        )];
+        assert!(
+            !camera_from_address("192.168.1.50", &other)
+                .unwrap()
+                .already_saved
+        );
+        assert!(
+            !camera_from_address("192.168.1.50", &[])
+                .unwrap()
+                .already_saved
+        );
     }
 
     const CAM_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 50);

@@ -1,6 +1,6 @@
 //! Mensajes de usuario en español, sin jerga, con una acción sugerida (FR-016).
 
-use crate::discovery::DiscoveryOutcome;
+use crate::discovery::{AddressError, DiscoveryOutcome};
 use crate::ports::CameraError;
 use crate::store::{StoreError, StoreWarning};
 
@@ -36,11 +36,24 @@ pub fn discovery_message(outcome: &DiscoveryOutcome) -> Option<String> {
     match outcome {
         DiscoveryOutcome::NoCameras => Some(
             "No se encontró ninguna cámara. Revisa que estén encendidas y conectadas a la \
-             misma red que este equipo, y vuelve a intentar."
+             misma red que este equipo, y vuelve a intentar. También puedes escribir su dirección IP \
+             y usar Agregar por IP."
                 .to_string(),
         ),
         DiscoveryOutcome::NetworkDown => Some(user_message(CameraError::NetworkDown)),
         DiscoveryOutcome::Found(_) | DiscoveryOutcome::Cancelled => None,
+    }
+}
+
+/// Mensaje para una dirección IP escrita que no se puede usar.
+pub fn address_message(error: AddressError) -> String {
+    match error {
+        AddressError::Invalid => "La dirección no es válida. Revisa que tenga la forma \
+             192.168.1.50 (o 192.168.1.50:8080) e intenta de nuevo."
+            .to_string(),
+        AddressError::OutsideLan => "Esa dirección no está en la red de la casa. Verifica la \
+             dirección de la cámara en su etiqueta o en el router e intenta de nuevo."
+            .to_string(),
     }
 }
 
@@ -179,6 +192,38 @@ mod tests {
             discovery_message(&DiscoveryOutcome::Found(Vec::new())),
             None
         );
+    }
+
+    #[test]
+    fn address_errors_have_spanish_messages_with_a_suggested_action() {
+        let expected = [
+            (AddressError::Invalid, "La dirección no es válida."),
+            (
+                AddressError::OutsideLan,
+                "Esa dirección no está en la red de la casa.",
+            ),
+        ];
+        for (error, headline) in expected {
+            let text = address_message(error);
+            assert!(text.starts_with(headline), "{error:?}: {text}");
+            assert!(
+                ACTION_VERBS
+                    .iter()
+                    .any(|v| text[headline.len()..].contains(v)),
+                "{error:?} sin accion sugerida: {text}"
+            );
+            assert!(JARGON.iter().all(|w| !text.contains(w)), "{text}");
+        }
+        assert_ne!(
+            address_message(AddressError::Invalid),
+            address_message(AddressError::OutsideLan)
+        );
+    }
+
+    #[test]
+    fn the_no_cameras_message_mentions_adding_by_ip() {
+        let text = discovery_message(&DiscoveryOutcome::NoCameras).unwrap();
+        assert!(text.contains("Agregar por IP"), "{text}");
     }
 
     #[test]

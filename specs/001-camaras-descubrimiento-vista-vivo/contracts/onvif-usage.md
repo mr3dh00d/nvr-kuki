@@ -15,6 +15,15 @@ dominio y el servidor falso de las pruebas de integración.
   `192.168/16`, `169.254/16`) → descartadas (FR-002). XML mal formado → descartado sin abortar la búsqueda.
 - **Deduplicación**: por `device_id`.
 
+## 1b. Cámara agregada por IP (FR-020)
+
+- Entrada del usuario: `A.B.C.D` o `A.B.C.D:puerto` (puerto 1–65535, 80 si falta). Espacios alrededor se ignoran.
+- La IPv4 MUST ser privada de la LAN (`is_lan_address`); si no, o si el texto no es válido, no se contacta nada.
+- URL del servicio Device: `http://A.B.C.D[:puerto]/onvif/device_service` (sin `:80` explícito).
+- `device_id` = `manual:A.B.C.D:puerto`; nombre mostrado `Cámara A.B.C.D`. Si esa IP ya está guardada (mismo
+  `device_id` o misma dirección), se informa que ya está agregada.
+- Desde ahí sigue el flujo normal (§2): credenciales, `inspect_camera`, guardar.
+
 ## 2. Servicios SOAP (HTTP, sin TLS, tiempo máximo 5 s por llamada)
 
 | Orden | Servicio | Operación | Autenticación | Uso |

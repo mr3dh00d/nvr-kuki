@@ -24,6 +24,8 @@ El usuario abre la aplicación por primera vez y pulsa "Buscar cámaras". La apl
 2. **Given** no hay ninguna cámara compatible en la red, **When** el usuario pulsa "Buscar cámaras", **Then** la aplicación indica claramente que no encontró cámaras y sugiere revisar que estén encendidas y conectadas a la misma red, con opción de reintentar.
 3. **Given** la búsqueda está en curso, **When** el usuario mira la pantalla, **Then** ve que la búsqueda está en progreso y puede cancelarla.
 4. **Given** una cámara ya fue agregada antes, **When** el usuario vuelve a buscar, **Then** esa cámara aparece marcada como ya agregada y no se duplica.
+5. **Given** la búsqueda no encuentra una cámara (por ejemplo porque un firewall bloquea la búsqueda), **When** el usuario escribe la dirección IP de la cámara (y opcionalmente el puerto), **Then** la cámara sigue el mismo camino que una encontrada: se piden usuario y contraseña, se comprueban y se guarda.
+6. **Given** el usuario escribe una dirección inválida o fuera de la red local, **When** intenta agregarla, **Then** ve un mensaje claro en español y no se contacta esa dirección.
 
 ---
 
@@ -114,6 +116,7 @@ El suegro del usuario, que no es técnico, puede abrir la aplicación y ver sus 
 - **FR-017**: La aplicación MUST funcionar en Windows 7 SP1, 8, 8.1 y 10, sin conexión a internet y sin depender de un navegador.
 - **FR-018**: La aplicación MUST seguir respondiendo (sin congelarse) durante la búsqueda y mientras muestra varias cámaras; si el equipo no puede mostrar todas con fluidez, MUST informarlo y reducir la carga.
 - **FR-019**: La aplicación MUST NOT enviar datos a servicios externos ni recolectar telemetría.
+- **FR-020**: El usuario MUST poder agregar una cámara escribiendo su dirección IP de la red local (con puerto opcional, 80 por defecto), sin depender de la búsqueda. Solo se aceptan direcciones privadas de la LAN (mismo criterio que FR-002). El aviso de "no se encontraron cámaras" MUST mencionar esta opción.
 
 ### Key Entities
 

@@ -291,6 +291,8 @@ pub struct FakeCamera {
     pub password: String,
     pub h265_only: bool,
     pub requests: RefCell<Vec<String>>,
+    /// URL de destino de cada solicitud, en el mismo orden que `requests`.
+    pub urls: RefCell<Vec<String>>,
     /// Exige además HTTP Digest (RFC 2617, MD5, `qop=auth`) en toda solicitud salvo la hora.
     pub http_digest: bool,
     /// Cabecera `Authorization` de cada solicitud, en el mismo orden que `requests`.
@@ -307,6 +309,7 @@ impl FakeCamera {
             password: password.to_string(),
             h265_only: false,
             requests: RefCell::new(Vec::new()),
+            urls: RefCell::new(Vec::new()),
             http_digest: false,
             authorizations: RefCell::new(Vec::new()),
         }
@@ -388,11 +391,12 @@ pub fn wsse_token(body: &str) -> Option<WsseToken> {
 impl SoapTransport for FakeCamera {
     fn post(
         &self,
-        _url: &str,
+        url: &str,
         body: &str,
         auth: Option<&str>,
         _timeout: Duration,
     ) -> Result<HttpResponse, NetError> {
+        self.urls.borrow_mut().push(url.to_string());
         self.requests.borrow_mut().push(body.to_string());
         self.authorizations
             .borrow_mut()

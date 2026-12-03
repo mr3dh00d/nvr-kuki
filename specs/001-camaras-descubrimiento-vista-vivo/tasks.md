@@ -354,3 +354,12 @@ Contrato: `contracts/onvif-usage.md` §2 y `contracts/domain-ports.md` (`SoapTra
 - [x] T129 [US2] [A38] Test de aceptación con una cámara doble que exige HTTP Digest en `tests/acceptance/us2_credentials.rs` (el doble verifica el digest con MD5 calculado aparte, no con el código de producción)
 - [x] T130 Mutación de `onvif.rs` sin `MISSED` nuevos, suite y lint en verde
 
+## Phase 11: Agregar cámara por IP (FR-020, pedido del usuario: la búsqueda no encontraba su cámara)
+
+Contrato: `contracts/onvif-usage.md` §1b.
+
+- [x] T131 [U162] [U163] [U164] [U165] Tests y luego `camera_from_address` en `crates/nvr-domain/src/discovery.rs`
+- [x] T132 [U166] Tests y luego mensajes en español en `crates/nvr-domain/src/messages.rs`
+- [x] T133 [U167] Tests y luego campo "Agregar por IP" en `crates/nvr-app/src/screens/search.rs` (y la pantalla de bienvenida si corresponde)
+- [x] T134 [US1] [A39] [A40] Tests de aceptación en `tests/acceptance/us1_discovery.rs`
+- [x] T135 Mutación de `discovery.rs` y `messages.rs` sin `MISSED` nuevos, suite y lint en verde

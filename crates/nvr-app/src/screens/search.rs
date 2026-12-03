@@ -9,9 +9,9 @@ use std::time::Duration;
 use eframe::egui;
 use nvr_domain::camera::DeviceId;
 use nvr_domain::discovery::{
-    discover_cameras, DiscoveredCamera, DiscoveryOutcome, DiscoveryProgress,
+    camera_from_address, discover_cameras, DiscoveredCamera, DiscoveryOutcome, DiscoveryProgress,
 };
-use nvr_domain::messages::discovery_message;
+use nvr_domain::messages::{address_message, discovery_message};
 use nvr_domain::ports::{DiscoveryTransport, Rng};
 
 /// Estado que el hilo de búsqueda comparte con la interfaz.
@@ -121,7 +121,10 @@ pub struct SearchScreen {
     worker: Option<SearchWorker>,
     last: Option<DiscoveryOutcome>,
     saved: Vec<DeviceId>,
+    saved_services: Vec<(DeviceId, String)>,
     picked: Option<DiscoveredCamera>,
+    address_input: String,
+    address_message: Option<String>,
 }
 
 impl SearchScreen {
@@ -131,7 +134,28 @@ impl SearchScreen {
             worker: None,
             last: None,
             saved: Vec::new(),
+            saved_services: Vec::new(),
             picked: None,
+            address_input: String::new(),
+            address_message: None,
+        }
+    }
+
+    /// Cámaras guardadas con su URL de servicio, para reconocer una IP ya agregada.
+    pub fn set_saved_services(&mut self, saved: Vec<(DeviceId, String)>) {
+        self.saved_services = saved;
+    }
+
+    /// Botón "Agregar por IP": una dirección válida pasa a ser la cámara elegida; si no, se
+    /// muestra el motivo y no se elige nada.
+    fn submit_address(&mut self) {
+        self.address_message = None;
+        match camera_from_address(&self.address_input, &self.saved_services) {
+            Ok(camera) if camera.already_saved => {
+                self.address_message = Some("Esa cámara ya está agregada.".to_string());
+            }
+            Ok(camera) => self.picked = Some(camera),
+            Err(error) => self.address_message = Some(address_message(error)),
         }
     }
 
@@ -183,6 +207,16 @@ impl SearchScreen {
             .clicked()
         {
             self.start();
+        }
+        ui.horizontal(|ui| {
+            ui.label("Dirección IP:");
+            ui.text_edit_singleline(&mut self.address_input);
+            if ui.button("Agregar por IP").clicked() {
+                self.submit_address();
+            }
+        });
+        if let Some(message) = &self.address_message {
+            ui.colored_label(egui::Color32::from_rgb(200, 120, 0), message);
         }
         match &self.last {
             Some(DiscoveryOutcome::Found(cameras)) => {
@@ -365,6 +399,74 @@ mod tests {
 
         assert_eq!(outcome, DiscoveryOutcome::NetworkDown);
         assert!(worker.progress().is_none());
+    }
+
+    fn submit(input: &str, saved: Vec<(DeviceId, String)>) -> SearchScreen {
+        let mut screen = screen();
+        screen.set_saved_services(saved);
+        screen.address_input = input.to_string();
+        screen.submit_address();
+        screen
+    }
+
+    #[test]
+    fn a_valid_address_is_picked_like_the_add_button_and_clears_the_message() {
+        let mut screen = submit("192.168.1.50:8080", Vec::new());
+
+        let picked = screen.take_picked().expect("la camara queda elegida");
+        assert_eq!(
+            picked.device_id,
+            DeviceId("manual:192.168.1.50:8080".to_string())
+        );
+        assert_eq!(
+            picked.service_url,
+            "http://192.168.1.50:8080/onvif/device_service"
+        );
+        assert_eq!(screen.address_message, None);
+
+        screen.address_message = Some("viejo".to_string());
+        screen.address_input = "192.168.1.51".to_string();
+        screen.submit_address();
+        assert_eq!(
+            screen.address_message, None,
+            "un exito borra el aviso anterior"
+        );
+        assert!(screen.take_picked().is_some());
+    }
+
+    #[test]
+    fn an_invalid_or_public_address_shows_its_message_and_picks_nothing() {
+        let mut bad = submit("camara", Vec::new());
+        assert!(bad.take_picked().is_none());
+        assert_eq!(
+            bad.address_message,
+            Some(address_message(
+                nvr_domain::discovery::AddressError::Invalid
+            ))
+        );
+
+        let mut public = submit("8.8.8.8", Vec::new());
+        assert!(public.take_picked().is_none());
+        assert_eq!(
+            public.address_message,
+            Some(address_message(
+                nvr_domain::discovery::AddressError::OutsideLan
+            ))
+        );
+    }
+
+    #[test]
+    fn an_address_already_saved_says_so_and_picks_nothing() {
+        let saved = vec![(
+            DeviceId("urn:uuid:1".to_string()),
+            "http://192.168.1.50/onvif/device_service".to_string(),
+        )];
+        let mut screen = submit("192.168.1.50", saved);
+        assert!(screen.take_picked().is_none());
+        assert_eq!(
+            screen.address_message,
+            Some("Esa cámara ya está agregada.".to_string())
+        );
     }
 
     #[test]

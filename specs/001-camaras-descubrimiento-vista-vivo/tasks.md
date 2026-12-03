@@ -237,7 +237,7 @@ error del dominio pasan la revisión de texto (español, sin códigos ni contras
 - [x] T078 Ejecutar `docker compose run --rm dev cargo mutants -p nvr-domain` y agregar tests hasta alcanzar ≥ 80 % (constitución V)
 - [x] T079 [P] Servicio `build` de `compose.yaml` que genera `target/x86_64-pc-windows-gnu/release/nvr-kuki.exe` en release con LTO, y medir el tamaño (objetivo ≲ 15 MB) y registrarlo en `specs/001-camaras-descubrimiento-vista-vivo/research.md`
 - [ ] T080 [P] Acceso directo "Modo compatible" con `opengl32.dll` de Mesa y paquete de distribución, según el resultado de T001, en `dist/`
-- [ ] T081 Ejecutar `/speckit-tdd-verify` y resolver sus tareas de remediación
+- [x] T081 Ejecutar `/speckit-tdd-verify` y resolver sus tareas de remediación
 - [ ] T082 Validar en Windows 7 SP1, 8 y 10 con cámaras reales los escenarios 1–10 de `specs/001-camaras-descubrimiento-vista-vivo/quickstart.md` y registrar CPU/RAM con 8 cámaras (SC-001 a SC-008)
 
 ---

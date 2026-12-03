@@ -1315,3 +1315,70 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - refactor: se quita el default de `decode_skipping` y se implementa en `OpenH264Decoder` (sin write_rgba8), `FakeDecoder` y `SlowDecoder`. Suite, lint verdes.
 - commit: none (lead commits after review)
 - Mutacion final: 357 mutantes, 319 caught, 0 missed, 35 unviable, 3 timeouts (los 3 conocidos).
+
+## Cycle 150: A27 el hilo termina y no hay sondeos tras `drop` (T110; F2, EC-8)
+
+- test: `screens::search::tests::dropping_the_worker_cancels_the_search_and_ends_its_thread` (reforzado, no debilitado: antes solo `probes < 3` tras `drop`, que valia 1-2 con o sin cancelacion; ahora, sin sleep fijo, espera por condicion: el `Sender` del doble vive en el transporte que posee el hilo, y tras `drop` el canal debe estar `Disconnected` de inmediato, ademas de `probes < 3`)
+- red (mutante del hallazgo, `Drop::drop` con cuerpo vacio): `assertion left == right failed: el hilo sigue vivo tras drop  left: Some(Empty) right: Some(Disconnected)` (`search.rs:233`). Comando: guarded single `screens::search::tests::dropping_the_worker_cancels_the_search_and_ends_its_thread`
+- red (mutante 2, sin `cancel.store(true)` pero con `join`): `la busqueda no se cancelo: 3 sondeos` (`search.rs:238`)
+- green: sin cambio de produccion; restaurado, test en verde. Suite verde.
+- refactor: none needed
+- mutacion `cargo mutants -p nvr-app --file crates/nvr-app/src/screens/search.rs`: antes 11 missed (incl. `:74`), despues 10 missed / 1 caught; `:74` (`Drop::drop`) ya no sobrevive. Los 10 restantes son `progress`/`outcome`/`take_picked`/`set_saved`/`ui` (F8, fuera de T110).
+- commit: none (lead commits after review)
+
+## Cycle 151: A11 + U89 + U90 la contraseña se oculta en el campo (T111; F3, F10)
+
+- test: `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (fusiona los tres tests redundantes `password_field_starts_hidden_and_the_show_button_toggles_it`, `the_password_field_starts_hidden` y `show_makes_the_password_visible_and_toggling_again_hides_it`; cubre el valor inicial, la etiqueta del boton y la alternancia en ambos sentidos. No se pierde ninguna asercion: el valor inicial y las dos alternancias siguen afirmados y se agregan las etiquetas)
+- extraccion (estructural, antes del rojo): `CredentialsForm::hide_password()` (es exactamente lo que `form_ui` pasa a `TextEdit::password`) y `CredentialsForm::toggle_label()`; `form_ui` los usa y se elimina `is_password_visible`. El `!` que antes vivia en el glue (`credentials.rs:195`) esta ahora en `hide_password`.
+- red: simbolo inexistente (el test no compilaba con `hide_password`/`toggle_label` aun sin declarar); luego, con el seam y el test en verde, mutantes: quitar el `!` de `hide_password` -> panic `credentials.rs:304` ("empieza oculto"); quitar el `!` de `toggle_password_visible` -> panic `credentials.rs:308`. Comando: guarded single `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it`
+- green: restaurado, verde.
+- refactor: none needed
+- mutacion `cargo mutants -p nvr-app --file crates/nvr-app/src/screens/credentials.rs`: antes 15 missed (incl. `delete !` en `:181,:195,:207`), despues 14 missed / 7 caught; los `!` de contraseña ya no sobreviven. Los 14 restantes son flujo/dibujo de `form_ui`, `poll`, `submit`, `run`, `saved_list_ui` (F8, fuera de T111).
+- commit: none (lead commits after review)
+
+## Cycle 152: A29 solicitudes autenticadas solo con las credenciales ingresadas (T112; F4, FR-005)
+
+- test: `us2_credentials::only_authenticated_requests_with_the_users_credentials_are_sent` reescrito. Por que el test anterior estaba mal: afirmaba `unauthenticated || body.contains("<wsse:Username>admin</wsse:Username>")` y el usuario ingresado era `admin`, asi que un intento extra con `admin` y otra contraseña (la adivinanza clasica) pasaba; ademas no miraba el digest. Es un refuerzo, no un debilitamiento: ahora, sin `||`, el usuario ingresado es `papa`, y por cada solicitud con `UsernameToken` se afirma `Username == "papa"` y `PasswordDigest == password_digest(nonce, created, contraseña ingresada)`, que haya al menos una solicitud autenticada y que la contraseña no viaje.
+- soporte (estructural): `doubles::wsse_token` (parte de `FakeCamera::authorized`, mismo parseo) devuelve el `UsernameToken`; `authorized` lo reusa.
+- red (mutante deliberado en `inspect_camera`: un intento extra con `Credentials::new("admin","admin")` antes de `GetDeviceInformation`): `assertion left == right failed  left: "admin" right: "papa"` (`us2_credentials.rs:219`). Comando: guarded single `us2_credentials::only_authenticated_requests_with_the_users_credentials_are_sent`
+- green: mutante revertido (`onvif.rs` restaurado), test en verde.
+- refactor: none needed
+- commit: none (lead commits after review)
+
+## Cycle 153: U96 SPS/PPS fuera de banda y `avcc_parameter_sets` (T113; F5, FR-010)
+
+- test: unitarios `rtsp::tests::an_avcc_with_one_sps_and_one_pps_yields_both_in_order`, `an_avcc_with_two_sps_yields_both_before_the_pps` (el contador `0xE2` prueba la mascara `& 0x1f`), `an_avcc_with_two_pps_yields_both_after_the_sps`, `an_avcc_without_parameter_sets_yields_an_empty_list`, `a_truncated_avcc_yields_none_at_every_cut_point`, `annex_b_puts_each_parameter_set_and_each_nal_behind_a_start_code`, `a_frame_whose_nal_length_overruns_the_data_is_rejected` (PPS de 3 y 4 bytes: con 2 bytes `2 + len` y `2 * len` coinciden); integracion `rtsp_decode::parameter_sets_announced_only_in_the_sdp_still_give_decodable_video` (el servidor falso, con `in_band = false`, no manda SPS/PPS por RTP: solo `sprop-parameter-sets` en el SDP)
+- red (mutantes): `avcc_parameter_sets` devolviendo `Some(vec![])` -> `left: Some([]) right: Some([[103, 66, 0], [104, 206, 60]])` (3 unitarios); camino de `next_access_unit` sin SPS/PPS (`None` en lugar de `avcc_parameter_sets`) -> integracion `rtsp_decode.rs:283` `left: [0,0,0,1,101,...] right: [0,0,0,1,103,66,...]`; `pos - 2` en `:158` y `pos *= 2 + len` en `:166` -> fallan los unitarios con `left/right` de listas. Comando: guarded single `rtsp_decode::parameter_sets_announced_only_in_the_sdp_still_give_decodable_video` y `cargo test -p nvr-infra --lib -- rtsp::tests`.
+- green: sin cambio de produccion (los tests caracterizan codigo existente; los rojos son de mutantes). Restaurado, suite verde. Las pruebas ven el mismo servidor que U96, con la fuente `true` (en banda) como antes.
+- refactor: `spawn_rtsp_server(in_band: bool)` y `send_clip(.., in_band)` en `rtsp_decode.rs` (un flag, los dos tests existentes siguen con `true`).
+- mutacion `cargo mutants -p nvr-infra --test-workspace=true --file crates/nvr-infra/src/rtsp.rs`: antes 22 missed en `avcc_parameter_sets`, despues 62 mutantes: 57 caught, 1 timeout (`avc_to_annex_b` `+=` -> `*=`, bucle infinito conocido), 0 missed, 4 unviable.
+- nota: una primera corrida de mutacion lanzada mientras corrian otros `cargo test` en paralelo (volumen `/target` compartido) dio 3 `MISSED` falsos; se repitio en solitario. Regla: nada en paralelo con `cargo mutants`.
+- commit: none (lead commits after review)
+
+## Cycle 154: U116 enumeracion real de interfaces (T114; F6, FR-001)
+
+- test: `udp::tests::only_the_lan_addresses_of_the_enumerated_interfaces_are_returned`, `no_interfaces_or_only_public_ones_give_an_empty_list`, `the_real_enumeration_returns_the_private_addresses_of_this_machine` (oraculo independiente: lee `if_addrs` directo; todo lo devuelto es privado y existe en el equipo, y si el equipo tiene una direccion privada la lista no queda vacia), `the_transport_reports_exactly_the_interfaces_it_was_built_with` (`new` y `with_destination`)
+- extraccion: `local_lan_interfaces_from(enumerate)` (punto de inyeccion) y `system_addresses()`; `local_lan_interfaces()` los compone.
+- red (mutantes): `local_lan_interfaces_from` ignorando el enumerador y devolviendo `vec![]` -> `left: [] right: [192.168.1.10, 10.0.0.2]`; `system_addresses -> vec![]` -> `el equipo tiene una direccion privada` (`udp.rs:145`; un primer intento de este test usaba `system_addresses()` como oraculo y por eso no lo mataba: corregido con `if_addrs` directo); `UdpDiscoveryTransport::local_interfaces -> vec![]` -> `left: [] right: [192.168.1.10, 10.0.0.2]` (`udp.rs:153`). Comando: `cargo test -p nvr-infra --lib -- udp::tests`.
+- green: restaurado, verde.
+- refactor: none needed
+- mutacion `cargo mutants -p nvr-infra --test-workspace=true --file crates/nvr-infra/src/udp.rs`: antes 2 missed (`:18`, `:83`), despues 15 mutantes: 9 caught, 6 unviable, 0 missed.
+- commit: none (lead commits after review)
+
+## Cycle 155: U98 + U99 + U108 registro: bordes de la redaccion, de la rotacion y `FileLogger` (T115; F7, FR-008)
+
+- test: unitarios `logging::tests::a_url_without_a_path_ends_at_the_whitespace_and_later_at_signs_are_untouched`, `a_slash_right_after_the_authority_ends_it_and_the_path_is_untouched`, `the_file_logger_writes_a_timestamped_redacted_line_per_record`, `the_file_logger_is_enabled_up_to_info_and_not_for_debug_or_trace`, `the_installed_logger_writes_info_lines_redacted_and_skips_debug_ones` (unico que instala el registro global); integracion `log_rotation::a_line_that_fills_the_file_exactly_does_not_rotate_but_one_byte_more_does` (100 bytes caben, 101 rotan) y `small_lines_that_fit_never_rotate_and_an_empty_file_is_not_rotated_for_a_long_line`
+- separacion: `FileLogger::new(dir)` (sin tocar el global) y `init` lo usa.
+- red (mutantes): `||` -> `&&` en la deteccion de fin de autoridad (`logging.rs:14`) -> fallan los dos unitarios de redaccion (`logging.rs:151,159`); `size > 0 && ..` -> `||` en `:57` -> `log_rotation.rs:77` y `:98`; `size + len` -> `size * len` -> `:77`; `>` -> `>=` -> `:77`; `>` -> `==` -> `:77`/`:35`; sin `log::set_max_level` -> `logging.rs:212` (`init` no deja pasar `info!`); `<=` -> `<` en `enabled` -> `logging.rs:198`. Comando: `cargo test -p nvr-infra -p nvr-tests -- logging log_rotation`.
+- green: restaurado, verde.
+- refactor: none needed
+- mutacion `cargo mutants -p nvr-infra --test-workspace=true --file crates/nvr-infra/src/logging.rs`: antes los survivors de F7 (`:14`, `:57` x2, `:96`, `:106`, `:110`), despues 26 mutantes: 24 caught, 2 unviable, 0 missed.
+- commit: none (lead commits after review)
+
+## Cycle 156: A29/FR-005 digest fijo calculado aparte, constantes compartidas de mensajes (T120; F11, F15)
+
+- test: `us2_credentials::the_first_authenticated_request_carries_a_digest_computed_independently` (nuevo; `FakeRng(11)` y `FakeClock` dan nonce `AAAAAAAAAAwAAAAAAAAADQ==` y `Created` `2024-03-09T14:30:05Z`; el digest esperado `p10ardcbE6AjRezoPzEElo/Ez1U=` se calculo con `hashlib` y con `openssl dgst -sha1`, no con este codigo)
+- red (mutante: `password_digest` con `created` antes del nonce): `left: "nLbItxlzXZavKs2YQ6lDeqc/tng=" right: "p10ardcbE6AjRezoPzEElo/Ez1U="` (`us2_credentials.rs:249`); con el mutante, los otros 36 tests de aceptacion siguen en verde (el doble usa la misma funcion): era el hueco F11 y solo este test lo ve.
+- constantes: `nvr_domain::messages::ACTION_VERBS` y `JARGON` (pub, una sola definicion usada por los tests de `messages.rs` y por `us4_non_technical.rs`) y `CAMERA_ERROR_MESSAGES + STORE_ERROR_MESSAGES + DISCOVERY_MESSAGES + LOAD_WARNING_MESSAGES` en lugar de `5 + 12 + 2 + 4`. Deriva resuelta con la union: los tests de dominio ahora tambien aceptan "Elimina" como verbo y rechazan 14 palabras de jerga en vez de 7 (mas estricto en jerga; un verbo mas permitido, ya admitido por A19). Los mismos mensajes pasan en verde.
+- refactor: estructural (constantes compartidas), suite verde.
+- commit: none (lead commits after review)

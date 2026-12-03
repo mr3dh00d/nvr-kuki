@@ -120,7 +120,10 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<(Strin
 
 /// Servidor RTSP falso: pide autenticación Basic, describe el clip por SDP y lo entrega por TCP
 /// interleaved (un paquete RTP por NAL). Devuelve la URL (sin credenciales) y el hilo.
-fn spawn_rtsp_server() -> (String, thread::JoinHandle<()>) {
+///
+/// Con `in_band` en `false` el flujo RTP no lleva los SPS/PPS: solo viajan fuera de banda (en el
+/// SDP, `sprop-parameter-sets`), como en las camaras que los anuncian solo ahi.
+fn spawn_rtsp_server(in_band: bool) -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let base = format!("rtsp://{}/camera", listener.local_addr().unwrap());
     let url = base.clone();
@@ -184,7 +187,7 @@ fn spawn_rtsp_server() -> (String, thread::JoinHandle<()>) {
                     writer
                         .write_all(reply("200 OK", extra, "").as_bytes())
                         .unwrap();
-                    send_clip(&mut writer, &nals);
+                    send_clip(&mut writer, &nals, in_band);
                 }
                 _ => {
                     writer
@@ -198,10 +201,13 @@ fn spawn_rtsp_server() -> (String, thread::JoinHandle<()>) {
 }
 
 /// Un paquete RTP interleaved por NAL; el marcador va en la última NAL de cada imagen.
-fn send_clip(writer: &mut TcpStream, nals: &[&[u8]]) {
+fn send_clip(writer: &mut TcpStream, nals: &[&[u8]], in_band: bool) {
     let (mut seq, mut picture) = (0u16, 0u32);
     for nal in nals {
         let kind = nal[0] & 0x1f;
+        if !in_band && matches!(kind, 7 | 8) {
+            continue;
+        }
         let ends_picture = matches!(kind, 1 | 5);
         let mut packet = vec![0x80, 96 | if ends_picture { 0x80 } else { 0 }];
         packet.extend_from_slice(&seq.to_be_bytes());
@@ -226,7 +232,7 @@ fn credentials() -> Credentials {
 
 #[test]
 fn the_rtsp_source_delivers_the_access_units_of_the_fake_server() {
-    let (url, server) = spawn_rtsp_server();
+    let (url, server) = spawn_rtsp_server(true);
     let source = RetinaVideoSource::new();
 
     let mut stream = source
@@ -254,8 +260,44 @@ fn the_rtsp_source_delivers_the_access_units_of_the_fake_server() {
 }
 
 #[test]
+fn parameter_sets_announced_only_in_the_sdp_still_give_decodable_video() {
+    let (url, server) = spawn_rtsp_server(false);
+    let source = RetinaVideoSource::new();
+
+    let mut stream = source
+        .open(&RtspUri::parse(&url).unwrap(), &credentials())
+        .expect("abre el stream");
+    let units: Vec<AccessUnit> = (0..10)
+        .map(|_| stream.next_access_unit(READ_TIMEOUT).unwrap())
+        .collect();
+
+    // El servidor no mando SPS/PPS por RTP: los puso el adaptador desde el SDP, antes del IDR.
+    let sps_and_pps_then_idr = [
+        &[0, 0, 0, 1][..],
+        nals(CLIP)[0],
+        &[0, 0, 0, 1][..],
+        nals(CLIP)[1],
+        &[0, 0, 0, 1, 0x65][..],
+    ]
+    .concat();
+    assert_eq!(
+        &units[0].0[..sps_and_pps_then_idr.len()],
+        sps_and_pps_then_idr
+    );
+    let mut decoder = OpenH264Decoder::new().unwrap();
+    let frames = units
+        .iter()
+        .filter_map(|unit| decoder.decode(unit).unwrap())
+        .count();
+    assert_eq!(frames, 10);
+    drop(stream);
+    drop(source);
+    let _ = server.join();
+}
+
+#[test]
 fn the_rtsp_source_reports_rejected_credentials() {
-    let (url, server) = spawn_rtsp_server();
+    let (url, server) = spawn_rtsp_server(true);
     let source = RetinaVideoSource::new();
     let wrong = Credentials::new(USER, "otra-clave").unwrap();
 

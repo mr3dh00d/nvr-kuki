@@ -185,3 +185,92 @@ pub fn avc_to_annex_b(params: Option<Vec<Vec<u8>>>, frame: &[u8]) -> Option<Vec<
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SPS_A: [u8; 3] = [0x67, 0x42, 0x00];
+    const SPS_B: [u8; 5] = [0x67, 0x4d, 0x40, 0x1f, 0x96];
+    const PPS: [u8; 3] = [0x68, 0xce, 0x3c];
+    const PPS_B: [u8; 4] = [0x68, 0xee, 0x3c, 0x80];
+
+    /// `AVCDecoderConfigurationRecord` con los SPS y PPS dados. Los 3 bits altos del contador de
+    /// SPS van en 1, como en la norma (0xE0 | n).
+    fn avcc(sps: &[&[u8]], pps: &[&[u8]]) -> Vec<u8> {
+        let mut out = vec![1, 0x42, 0x00, 0x1f, 0xff, 0xe0 | sps.len() as u8];
+        for set in sps {
+            out.extend_from_slice(&(set.len() as u16).to_be_bytes());
+            out.extend_from_slice(set);
+        }
+        out.push(pps.len() as u8);
+        for set in pps {
+            out.extend_from_slice(&(set.len() as u16).to_be_bytes());
+            out.extend_from_slice(set);
+        }
+        out
+    }
+
+    #[test]
+    fn an_avcc_with_one_sps_and_one_pps_yields_both_in_order() {
+        let sets = avcc_parameter_sets(&avcc(&[&SPS_A], &[&PPS]));
+
+        assert_eq!(sets, Some(vec![SPS_A.to_vec(), PPS.to_vec()]));
+    }
+
+    #[test]
+    fn an_avcc_with_two_sps_yields_both_before_the_pps() {
+        let sets = avcc_parameter_sets(&avcc(&[&SPS_A, &SPS_B], &[&PPS]));
+
+        assert_eq!(
+            sets,
+            Some(vec![SPS_A.to_vec(), SPS_B.to_vec(), PPS.to_vec()])
+        );
+    }
+
+    #[test]
+    fn an_avcc_with_two_pps_yields_both_after_the_sps() {
+        let sets = avcc_parameter_sets(&avcc(&[&SPS_A], &[&PPS, &PPS_B]));
+
+        assert_eq!(
+            sets,
+            Some(vec![SPS_A.to_vec(), PPS.to_vec(), PPS_B.to_vec()])
+        );
+    }
+
+    #[test]
+    fn an_avcc_without_parameter_sets_yields_an_empty_list() {
+        assert_eq!(avcc_parameter_sets(&avcc(&[], &[])), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_truncated_avcc_yields_none_at_every_cut_point() {
+        let full = avcc(&[&SPS_A, &SPS_B], &[&PPS]);
+
+        for cut in 0..full.len() {
+            assert_eq!(avcc_parameter_sets(&full[..cut]), None, "cortado en {cut}");
+        }
+    }
+
+    #[test]
+    fn annex_b_puts_each_parameter_set_and_each_nal_behind_a_start_code() {
+        let frame = [&[0, 0, 0, 2, 0x65, 0x88][..], &[0, 0, 0, 1, 0x41][..]].concat();
+
+        let out = avc_to_annex_b(Some(vec![SPS_A.to_vec(), PPS.to_vec()]), &frame);
+
+        let expected = [
+            &[0, 0, 0, 1, 0x67, 0x42, 0x00][..],
+            &[0, 0, 0, 1, 0x68, 0xce, 0x3c][..],
+            &[0, 0, 0, 1, 0x65, 0x88][..],
+            &[0, 0, 0, 1, 0x41][..],
+        ]
+        .concat();
+        assert_eq!(out, Some(expected));
+    }
+
+    #[test]
+    fn a_frame_whose_nal_length_overruns_the_data_is_rejected() {
+        assert_eq!(avc_to_annex_b(None, &[0, 0, 0, 9, 0x65]), None);
+        assert_eq!(avc_to_annex_b(None, &[0, 0, 0]), None);
+    }
+}

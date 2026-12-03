@@ -5,10 +5,11 @@ use std::net::Ipv4Addr;
 use nvr_domain::camera::{Codec, Credentials, DeviceId};
 use nvr_domain::discovery::DiscoveredCamera;
 use nvr_domain::messages::user_message;
+use nvr_domain::onvif::password_digest;
 use nvr_domain::ports::CameraError;
 use nvr_domain::store::{load_store, Env, Store, StoreError, MAX_CAMERAS};
 
-use crate::doubles::{FakeCamera, FakeClock, FakeProtector, FakeRng, MemoryStorage};
+use crate::doubles::{wsse_token, FakeCamera, FakeClock, FakeProtector, FakeRng, MemoryStorage};
 
 const USER: &str = "admin";
 const PASSWORD: &str = "clave-Secreta";
@@ -190,26 +191,62 @@ fn neither_the_file_nor_anything_printable_contains_the_plain_password() {
     assert!(!rejected.contains(PASSWORD), "{rejected}");
 }
 
+/// FR-005: cada solicitud autenticada lleva el usuario y el digest de lo que la persona escribio.
+/// El usuario ingresado no es `admin`, para que un intento con las credenciales "de fabrica"
+/// (`admin` y cualquier clave) se note.
 #[test]
 fn only_authenticated_requests_with_the_users_credentials_are_sent() {
+    const ENTERED_USER: &str = "papa";
+    const ENTERED_PASSWORD: &str = "equivocada";
+    let mut world = World::with_camera(FakeCamera::new(ENTERED_USER, PASSWORD));
+    let mut store = Store::default();
+
+    store
+        .add_camera(
+            &entrance(),
+            creds(ENTERED_USER, ENTERED_PASSWORD),
+            &mut world.env(),
+        )
+        .unwrap_err();
+
+    let requests = world.camera.requests.borrow();
+    let tokens: Vec<_> = requests
+        .iter()
+        .filter_map(|body| wsse_token(body).map(|token| (body, token)))
+        .collect();
+    assert!(!tokens.is_empty(), "ninguna solicitud autenticada");
+    for (body, token) in &tokens {
+        assert_eq!(token.username, ENTERED_USER, "{body}");
+        assert_eq!(
+            token.digest,
+            password_digest(&token.nonce, &token.created, ENTERED_PASSWORD),
+            "{body}"
+        );
+        assert!(!body.contains(ENTERED_PASSWORD), "{body}");
+    }
+    assert!(requests.iter().any(|b| b.contains("GetDeviceInformation")));
+}
+
+/// El digest de las solicitudes no se compara solo contra `password_digest` (que tambien usa el
+/// doble de camara): con nonce y hora deterministas, el primer digest es un valor fijo calculado
+/// aparte (`base64(sha1(nonce + created + password))`, con `openssl`/`hashlib`, no con este codigo).
+#[test]
+fn the_first_authenticated_request_carries_a_digest_computed_independently() {
+    const NONCE_B64: &str = "AAAAAAAAAAwAAAAAAAAADQ==";
+    const CREATED: &str = "2024-03-09T14:30:05Z";
+    const DIGEST: &str = "p10ardcbE6AjRezoPzEElo/Ez1U=";
     let mut world = World::new();
     let mut store = Store::default();
 
     store
-        .add_camera(&entrance(), creds(USER, "equivocada"), &mut world.env())
-        .unwrap_err();
+        .add_camera(&entrance(), creds(USER, PASSWORD), &mut world.env())
+        .unwrap();
 
     let requests = world.camera.requests.borrow();
-    assert!(!requests.is_empty());
-    for body in requests.iter() {
-        let unauthenticated = !body.contains("wsse:Security");
-        assert!(
-            unauthenticated || body.contains("<wsse:Username>admin</wsse:Username>"),
-            "{body}"
-        );
-        assert!(!body.contains("equivocada"));
-    }
-    assert!(requests.iter().any(|b| b.contains("GetDeviceInformation")));
+    let token = requests.iter().find_map(|body| wsse_token(body)).unwrap();
+    assert_eq!(token.nonce, NONCE_B64);
+    assert_eq!(token.created, CREATED);
+    assert_eq!(token.digest, DIGEST);
 }
 
 #[test]

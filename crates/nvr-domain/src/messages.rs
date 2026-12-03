@@ -4,6 +4,28 @@ use crate::discovery::DiscoveryOutcome;
 use crate::ports::CameraError;
 use crate::store::{StoreError, StoreWarning};
 
+/// Verbos con los que un mensaje sugiere qué hacer (FR-016). Los textos no los usan: son el
+/// vocabulario que comprueban las pruebas de este módulo y la aceptación de US4, en un solo lugar.
+pub const ACTION_VERBS: [&str; 5] = ["Revisa", "Verifica", "Prueba", "Intenta", "Elimina"];
+
+/// Jerga técnica que ningún mensaje visible puede contener (FR-016); la comparten las mismas pruebas.
+pub const JARGON: [&str; 14] = [
+    "SOAP",
+    "XML",
+    "HTTP",
+    "RTSP",
+    "ONVIF",
+    "401",
+    "404",
+    "500",
+    "timeout",
+    "Exception",
+    "error",
+    "failed",
+    "unauthorized",
+    "null",
+];
+
 /// Mensaje para el resultado de una búsqueda, si necesita uno.
 pub fn discovery_message(outcome: &DiscoveryOutcome) -> Option<String> {
     match outcome {
@@ -119,9 +141,6 @@ mod tests {
         ),
         (CameraError::NetworkDown, "La red no está disponible."),
     ];
-
-    const ACTION_VERBS: [&str; 4] = ["Revisa", "Verifica", "Prueba", "Intenta"];
-    const JARGON: [&str; 7] = ["SOAP", "XML", "HTTP", "RTSP", "ONVIF", "401", "timeout"];
 
     #[test]
     fn every_error_has_a_spanish_message_with_a_suggested_action() {

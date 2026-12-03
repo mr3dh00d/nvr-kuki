@@ -4,7 +4,9 @@ use std::net::Ipv4Addr;
 
 use nvr_domain::camera::{Credentials, DeviceId, NameError};
 use nvr_domain::discovery::{DiscoveredCamera, DiscoveryOutcome};
-use nvr_domain::messages::{discovery_message, store_message, user_message, warning_message};
+use nvr_domain::messages::{
+    discovery_message, store_message, user_message, warning_message, ACTION_VERBS, JARGON,
+};
 use nvr_domain::ports::CameraError;
 use nvr_domain::store::{
     initial_screen, load_store, Env, InitialScreen, Store, StoreError, StoreWarning,
@@ -70,23 +72,11 @@ fn a_corrupt_config_file_starts_empty_with_a_spanish_warning_and_a_backup() {
     assert!(text.contains("Intenta"), "sin accion sugerida: {text}");
 }
 
-const ACTION_VERBS: [&str; 5] = ["Revisa", "Verifica", "Prueba", "Intenta", "Elimina"];
-const JARGON: [&str; 14] = [
-    "SOAP",
-    "XML",
-    "HTTP",
-    "RTSP",
-    "ONVIF",
-    "401",
-    "404",
-    "500",
-    "timeout",
-    "Exception",
-    "error",
-    "failed",
-    "unauthorized",
-    "null",
-];
+/// Mensajes por origen en `every_user_message` (si se agrega una variante, se agrega aqui).
+const CAMERA_ERROR_MESSAGES: usize = 5;
+const STORE_ERROR_MESSAGES: usize = 12;
+const DISCOVERY_MESSAGES: usize = 2;
+const LOAD_WARNING_MESSAGES: usize = 4;
 
 /// Todo mensaje visible que producen las funciones de texto del dominio.
 fn every_user_message() -> Vec<String> {
@@ -131,7 +121,10 @@ fn every_user_message() -> Vec<String> {
 fn every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password() {
     let texts = every_user_message();
 
-    assert_eq!(texts.len(), 5 + 12 + 2 + 4);
+    assert_eq!(
+        texts.len(),
+        CAMERA_ERROR_MESSAGES + STORE_ERROR_MESSAGES + DISCOVERY_MESSAGES + LOAD_WARNING_MESSAGES
+    );
     for text in texts {
         assert!(text.chars().next().unwrap().is_uppercase(), "{text}");
         assert!(text.ends_with('.'), "{text}");

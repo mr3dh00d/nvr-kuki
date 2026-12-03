@@ -26,9 +26,18 @@ impl CredentialsForm {
         CredentialsForm::default()
     }
 
-    /// `true` si la contraseña se ve en claro en el campo.
-    pub fn is_password_visible(&self) -> bool {
-        self.show_password
+    /// `true` si el campo debe ocultar la contraseña (lo que recibe `TextEdit::password`).
+    pub fn hide_password(&self) -> bool {
+        !self.show_password
+    }
+
+    /// Texto del botón que alterna la visibilidad.
+    pub fn toggle_label(&self) -> &'static str {
+        if self.hide_password() {
+            "Mostrar"
+        } else {
+            "Ocultar"
+        }
     }
 
     /// Botón "Mostrar" / "Ocultar".
@@ -192,10 +201,9 @@ impl CredentialsScreen {
                 });
                 ui.horizontal(|ui| {
                     ui.label("Contraseña");
-                    let hidden = !self.form.is_password_visible();
+                    let hidden = self.form.hide_password();
                     ui.add(egui::TextEdit::singleline(&mut self.form.password).password(hidden));
-                    let label = if hidden { "Mostrar" } else { "Ocultar" };
-                    if ui.button(label).clicked() {
+                    if ui.button(self.form.toggle_label()).clicked() {
                         self.form.toggle_password_visible();
                     }
                 });
@@ -287,30 +295,21 @@ impl CredentialsScreen {
 mod tests {
     use super::*;
 
-    /// A11 (estado de pantalla): el campo empieza oculto y "Mostrar" lo alterna.
+    /// A11 / U89 / U90 (estado de pantalla): el campo empieza oculto, el boton ofrece "Mostrar",
+    /// y alternar muestra la contrasena ("Ocultar") y vuelve a ocultarla. `hide_password` es el
+    /// valor exacto que `form_ui` pasa a `TextEdit::password`.
     #[test]
-    fn password_field_starts_hidden_and_the_show_button_toggles_it() {
+    fn the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it() {
         let mut form = CredentialsForm::new();
-        assert!(!form.is_password_visible(), "empieza oculto");
+        assert!(form.hide_password(), "empieza oculto");
+        assert_eq!(form.toggle_label(), "Mostrar");
 
         form.toggle_password_visible();
-        assert!(form.is_password_visible(), "tras Mostrar");
+        assert!(!form.hide_password(), "tras Mostrar se ve en claro");
+        assert_eq!(form.toggle_label(), "Ocultar");
 
         form.toggle_password_visible();
-        assert!(!form.is_password_visible(), "tras Ocultar");
-    }
-
-    #[test]
-    fn the_password_field_starts_hidden() {
-        assert!(!CredentialsForm::new().is_password_visible());
-    }
-
-    #[test]
-    fn show_makes_the_password_visible_and_toggling_again_hides_it() {
-        let mut form = CredentialsForm::new();
-        form.toggle_password_visible();
-        assert!(form.is_password_visible());
-        form.toggle_password_visible();
-        assert!(!form.is_password_visible());
+        assert!(form.hide_password(), "tras Ocultar vuelve a estar oculto");
+        assert_eq!(form.toggle_label(), "Mostrar");
     }
 }

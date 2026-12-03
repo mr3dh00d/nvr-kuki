@@ -297,22 +297,36 @@ impl FakeCamera {
     }
 
     fn authorized(&self, body: &str) -> bool {
-        let field = |open: &str, close: &str| {
-            body.split_once(open)
-                .and_then(|(_, rest)| rest.split_once(close))
-                .map(|(value, _)| value.to_string())
-        };
-        let (Some(user), Some(digest), Some(nonce), Some(created)) = (
-            field("<wsse:Username>", "</wsse:Username>"),
-            field(r#"#PasswordDigest">"#, "</wsse:Password>"),
-            field("<wsse:Nonce", "</wsse:Nonce>")
-                .and_then(|n| n.split_once('>').map(|(_, v)| v.to_string())),
-            field("<wsu:Created>", "</wsu:Created>"),
-        ) else {
+        let Some(token) = wsse_token(body) else {
             return false;
         };
-        user == self.username && digest == password_digest(&nonce, &created, &self.password)
+        token.username == self.username
+            && token.digest == password_digest(&token.nonce, &token.created, &self.password)
     }
+}
+
+/// Campos del `UsernameToken` de una solicitud SOAP, tal como viajan.
+pub struct WsseToken {
+    pub username: String,
+    pub digest: String,
+    pub nonce: String,
+    pub created: String,
+}
+
+/// Lee el `UsernameToken` de la solicitud; `None` si no trae cabecera de seguridad.
+pub fn wsse_token(body: &str) -> Option<WsseToken> {
+    let field = |open: &str, close: &str| {
+        body.split_once(open)
+            .and_then(|(_, rest)| rest.split_once(close))
+            .map(|(value, _)| value.to_string())
+    };
+    Some(WsseToken {
+        username: field("<wsse:Username>", "</wsse:Username>")?,
+        digest: field(r#"#PasswordDigest">"#, "</wsse:Password>")?,
+        nonce: field("<wsse:Nonce", "</wsse:Nonce>")
+            .and_then(|n| n.split_once('>').map(|(_, v)| v.to_string()))?,
+        created: field("<wsu:Created>", "</wsu:Created>")?,
+    })
 }
 
 impl SoapTransport for FakeCamera {

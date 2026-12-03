@@ -4,7 +4,7 @@ loop: outside-in
 profile: .specify/memory/tdd-profile.md
 spec_criteria: 18
 planned_at: bc0926e
-updated_at: bc0926e
+updated_at: 6e42b8e # + T110-T115, T119, T120 (remediacion, sin commit aun)
 suite_baseline: green
 ---
 
@@ -38,7 +38,7 @@ Tests en `tests/acceptance/` (`cargo test -p nvr-tests --test acceptance`).
 | A8  | Tras guardar, un almacén nuevo cargado desde el mismo archivo contiene la cámara con credenciales utilizables | US2.3, FR-007 | example | DONE | `us2_credentials::a_reloaded_store_has_the_camera_with_usable_credentials` |
 | A9  | `update_credentials` con una contraseña validada reemplaza la anterior en el archivo | US2.4, FR-009 | example | DONE | `us2_credentials::update_credentials_replaces_the_old_password_in_the_file` |
 | A10 | `remove_camera` elimina la cámara y su contraseña protegida del archivo | US2.5, FR-009 | example | DONE | `us2_credentials::remove_camera_deletes_it_and_its_protected_password_from_the_file` |
-| A11 | El campo de contraseña empieza oculto y se puede alternar a visible *(estado de pantalla)* | US2.6, FR-008 | example | DONE | `screens::credentials::tests::password_field_starts_hidden_and_the_show_button_toggles_it` |
+| A11 | El campo de contraseña empieza oculto y se puede alternar a visible *(estado de pantalla)* | US2.6, FR-008 | example | DONE | `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (T111: fusiona A11/U89/U90) |
 | A12 | Con cuatro cámaras guardadas y funcionando, la vista en vivo tiene cuatro sesiones en `Live` entregando cuadros | US3.1, FR-010, FR-011 | example | DONE | `us3_live_view::four_saved_cameras_have_four_live_sessions_delivering_frames` |
 | A13 | Si una cámara deja de enviar datos, su sesión pasa a `NoSignal` y las otras siguen entregando cuadros | US3.2, FR-011, FR-012 | example | DONE | `us3_live_view::a_camera_silent_for_ten_seconds_goes_no_signal_while_the_others_keep_delivering` |
 | A14 | Una cámara sin señal que vuelve está otra vez en `Live` antes de 30 s de reloj simulado, sin acción del usuario | US3.3, FR-013, SC-005 | example | DONE | `us3_live_view::a_camera_that_comes_back_reconnects_by_itself_in_under_30_seconds` |
@@ -62,6 +62,9 @@ Tests en `tests/acceptance/` (`cargo test -p nvr-tests --test acceptance`).
 | A32 | Los transportes de red se niegan a enviar a una dirección fuera de la LAN | FR-019, FR-002 | example | DONE | `privacy::the_http_transport_refuses_a_destination_outside_the_lan_before_connecting`, `privacy::the_rtsp_source_refuses_a_destination_outside_the_lan_before_connecting`, `privacy::the_udp_transport_refuses_a_destination_outside_the_lan_before_sending` |
 | A33 | Un códec que no es H.264 deja la cámara en `Unsupported`, sin reintentos, y las otras siguen en vivo (agregado en la fase US3: cubre T059) | EC-4 | example | DONE | `us3_live_view::a_camera_that_is_not_h264_is_unsupported_and_is_never_retried` |
 | A34 | Un rechazo de credenciales deja la cámara en `AuthFailed`, sin reintentos, y las otras siguen en vivo (agregado en la fase US3: cubre T059) | FR-005 | example | DONE | `us3_live_view::rejected_credentials_leave_the_camera_auth_failed_and_are_never_retried` |
+| A35 | La cámara número 17 se rechaza (máximo 16; agregado en T119: el test existía sin fila) | EC-5 | example | DONE | `us2_credentials::the_seventeenth_camera_is_rejected` |
+| A36 | Renombrar con un nombre inválido se rechaza y no cambia nada (agregado en T119: el test existía sin fila) | FR-009 | example | DONE | `us2_credentials::renaming_with_an_invalid_name_is_rejected_and_changes_nothing` |
+| A37 | El primer `UsernameToken` lleva un digest fijo calculado aparte (nonce y hora deterministas), de modo que un `password_digest` equivocado no pasa por usar el mismo código en el doble (agregado en T120) | FR-005 | example | DONE | `us2_credentials::the_first_authenticated_request_carries_a_digest_computed_independently` |
 
 ## Inner loop: unit behaviors
 
@@ -137,10 +140,10 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U111 | El usuario y la contraseña se quitan solo de la autoridad de la URI (agregado al matar mutantes) | FR-008 | example | DONE | `onvif::tests::userinfo_is_stripped_only_from_the_authority` |
 | U112 | Cada solicitud autenticada lleva un nonce distinto de 16 bytes (agregado al matar mutantes) | FR-006 | example | DONE | `onvif::tests::each_authenticated_request_carries_a_fresh_16_byte_nonce` |
 | U113 | El tamaño de un perfil es su cantidad de píxeles, no la suma de sus lados (agregado al matar mutantes) | FR-010 | example | DONE | `onvif::tests::profile_size_is_the_pixel_count_not_a_sum_of_sides` |
-| U114 | `GetCapabilities` da la URL del servicio Media, y `GetProfiles`/`GetStreamUri` se envían a esa URL (agregado en revisión: muchas cámaras exponen Media en otra ruta) | FR-006, FR-010 | example | DONE | |
-| U115 | Sin `XAddr` de Media en `GetCapabilities`, las llamadas de Media usan la URL del servicio Device | FR-010 | example | DONE | |
-| U116 | `local_interfaces` devuelve solo las interfaces IPv4 privadas del equipo, enumeradas con `if-addrs` (T028) | FR-001, FR-002 | example | DONE | |
-| U117 | Un `XAddr` de Media fuera de la LAN se ignora y las llamadas de Media usan la URL del servicio Device | FR-002, FR-010 | example | DONE | |
+| U114 | `GetCapabilities` da la URL del servicio Media, y `GetProfiles`/`GetStreamUri` se envían a esa URL (agregado en revisión: muchas cámaras exponen Media en otra ruta) | FR-006, FR-010 | example | DONE | `onvif::tests::media_calls_go_to_the_media_xaddr_from_get_capabilities` |
+| U115 | Sin `XAddr` de Media en `GetCapabilities`, las llamadas de Media usan la URL del servicio Device | FR-010 | example | DONE | `onvif::tests::without_a_media_xaddr_media_calls_use_the_device_url` |
+| U116 | `local_interfaces` devuelve solo las interfaces IPv4 privadas del equipo, enumeradas con `if-addrs` (T028) | FR-001, FR-002 | example | DONE | `discovery::tests::only_private_ipv4_addresses_are_kept_from_an_interface_list` (filtro puro); T114: `udp::tests::only_the_lan_addresses_of_the_enumerated_interfaces_are_returned`, `udp::tests::no_interfaces_or_only_public_ones_give_an_empty_list`, `udp::tests::the_real_enumeration_returns_the_private_addresses_of_this_machine`, `udp::tests::the_transport_reports_exactly_the_interfaces_it_was_built_with` |
+| U117 | Un `XAddr` de Media fuera de la LAN se ignora y las llamadas de Media usan la URL del servicio Device | FR-002, FR-010 | example | DONE | `onvif::tests::a_media_xaddr_outside_the_lan_is_ignored_in_favor_of_the_device_url` |
 
 ### `crates/nvr-domain/src/store.rs`
 
@@ -209,6 +212,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U85 | Cada variante de error tiene un mensaje en español no vacío con una acción sugerida | FR-016 | example | DONE | `messages::tests::every_error_has_a_spanish_message_with_a_suggested_action` |
 | U103 | `discovery_message` da mensaje solo para "sin cámaras" y "red no disponible" (agregado al matar mutantes; antes cubierto solo por A2/A22 en otro crate) | FR-016 | example | DONE | `messages::tests::discovery_outcomes_have_messages_only_when_the_user_needs_one` |
 | U109 | `store_message` da un mensaje en español con acción sugerida para cada fallo del almacén (agregado en la fase US2 para la pantalla de credenciales) | FR-016 | example | DONE | `messages::tests::store_errors_have_spanish_messages_with_a_suggested_action` |
+| U127 | `warning_message` da un mensaje en español con acción sugerida para cada aviso de carga (agregado en T119: el test existía sin fila) | FR-016 | example | DONE | `messages::tests::load_warnings_have_spanish_messages_with_a_suggested_action` |
 
 ### `crates/nvr-app/src/frames.rs`
 
@@ -228,8 +232,8 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U89 | El campo de contraseña empieza oculto | US2.6 | example | DONE | `screens::credentials::tests::the_password_field_starts_hidden` |
-| U90 | Alternar "Mostrar" hace visible la contraseña y alternar de nuevo la oculta | US2.6 | example | DONE | `screens::credentials::tests::show_makes_the_password_visible_and_toggling_again_hides_it` |
+| U89 | El campo de contraseña empieza oculto | US2.6 | example | DONE | `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (fusionado con A11 en T111) |
+| U90 | Alternar "Mostrar" hace visible la contraseña y alternar de nuevo la oculta | US2.6 | example | DONE | `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (fusionado con A11 en T111) |
 
 ### `crates/nvr-infra` (tests en `tests/integration/`)
 
@@ -246,7 +250,23 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U98 | El registro reemplaza usuario y contraseña de una URL RTSP por `***` | FR-008 | example | DONE | `logging::tests::user_and_password_of_an_rtsp_url_are_replaced_by_stars` |
 | U99 | El registro rota al superar 1 MB y conserva como máximo 3 archivos | INV: logs acotados (research R7b) | example | DONE | `log_rotation::log_rotates_past_the_limit_and_keeps_at_most_three_files` |
 | U108 | `RotatingFile::append` nunca escribe credenciales de URLs (agregado: une U98 con el archivo) | FR-008 | example | DONE | `log_rotation::appended_lines_never_contain_url_credentials` |
-| U126 | Con fps objetivo reducido, solo se convierten a RGBA y se entregan al sink los cuadros que respetan el intervalo 1/fps; los demás se decodifican (dependencias H.264) pero se descartan (agregado en revisión: reportar el fps no reducía la carga) | FR-018, EC-5 | example | DONE | |
+| U126 | Con fps objetivo reducido, solo se convierten a RGBA y se entregan al sink los cuadros que respetan el intervalo 1/fps; los demás se decodifican (dependencias H.264) pero se descartan (agregado en revisión: reportar el fps no reducía la carga) | FR-018, EC-5 | example | DONE | `session::tests::at_a_reduced_fps_a_frame_before_the_interval_is_decoded_but_not_converted_or_delivered`, `rtsp_decode::skipping_decodes_keeps_the_inter_frame_references_so_the_last_frame_is_identical` |
+| U128 | A 15 fps (sin reducir) se entrega todo cuadro aunque llegue antes del intervalo (agregado en T119: caracterización de U126) | FR-018, EC-5 | characterization | DONE | `session::tests::at_15_fps_every_frame_is_delivered_even_if_it_comes_before_the_interval` |
+| U129 | `avcc_parameter_sets` da SPS y PPS en orden de un avcC con 1 SPS y 1 PPS (T113) | FR-010 | example | DONE | `rtsp::tests::an_avcc_with_one_sps_and_one_pps_yields_both_in_order` |
+| U130 | Con 2 SPS salen los dos antes del PPS; el contador de SPS usa solo los 5 bits bajos (T113) | FR-010 | example | DONE | `rtsp::tests::an_avcc_with_two_sps_yields_both_before_the_pps` |
+| U131 | Con 2 PPS salen los dos después del SPS (T113) | FR-010 | example | DONE | `rtsp::tests::an_avcc_with_two_pps_yields_both_after_the_sps` |
+| U132 | Un avcC sin SPS ni PPS da una lista vacía (T113) | FR-010 | example | DONE | `rtsp::tests::an_avcc_without_parameter_sets_yields_an_empty_list` |
+| U133 | Un avcC truncado en cualquier punto da `None` (T113) | FR-010 | example | DONE | `rtsp::tests::a_truncated_avcc_yields_none_at_every_cut_point` |
+| U134 | `avc_to_annex_b` pone cada SPS/PPS y cada NAL detrás de un código de inicio (T113) | FR-010 | example | DONE | `rtsp::tests::annex_b_puts_each_parameter_set_and_each_nal_behind_a_start_code` |
+| U135 | Un cuadro cuya longitud de NAL excede los datos se rechaza (T113) | FR-010 | example | DONE | `rtsp::tests::a_frame_whose_nal_length_overruns_the_data_is_rejected` |
+| U136 | Con SPS/PPS anunciados solo en el SDP (no por RTP) el video se decodifica igual: el adaptador los antepone al IDR (T113) | FR-010, US3.1 | example | DONE | `rtsp_decode::parameter_sets_announced_only_in_the_sdp_still_give_decodable_video` |
+| U137 | La URL de una línea de registro termina en el espacio y un `@` posterior no se toca (T115) | FR-008 | example | DONE | `logging::tests::a_url_without_a_path_ends_at_the_whitespace_and_later_at_signs_are_untouched` |
+| U138 | Una `/` justo tras la autoridad la termina y la ruta no se toca (T115) | FR-008 | example | DONE | `logging::tests::a_slash_right_after_the_authority_ends_it_and_the_path_is_untouched` |
+| U139 | La rotación ocurre con 101 bytes y no con 100 (borde exacto) (T115) | INV: logs acotados | example | DONE | `log_rotation::a_line_that_fills_the_file_exactly_does_not_rotate_but_one_byte_more_does` |
+| U140 | Líneas que caben no rotan y un archivo vacío no se rota por una línea larga (T115) | INV: logs acotados | example | DONE | `log_rotation::small_lines_that_fit_never_rotate_and_an_empty_file_is_not_rotated_for_a_long_line` |
+| U141 | `FileLogger::log` escribe una línea con hora, nivel y mensaje redactado (T115) | FR-008 | example | DONE | `logging::tests::the_file_logger_writes_a_timestamped_redacted_line_per_record` |
+| U142 | `FileLogger::enabled` admite hasta `Info` y no `Debug` ni `Trace` (T115) | FR-008 | example | DONE | `logging::tests::the_file_logger_is_enabled_up_to_info_and_not_for_debug_or_trace` |
+| U143 | `FileLogger::init` instala el registro global: las líneas `info!` llegan redactadas al archivo, las `debug!` no, y no se instala dos veces (T115) | FR-008 | example | DONE | `logging::tests::the_installed_logger_writes_info_lines_redacted_and_skips_debug_ones` |
 
 ## Invariants and edge cases still to place
 

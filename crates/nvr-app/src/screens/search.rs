@@ -179,7 +179,7 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
     use std::sync::atomic::AtomicUsize;
-    use std::sync::mpsc::{channel, Sender};
+    use std::sync::mpsc::{channel, Sender, TryRecvError};
     use std::time::Duration;
 
     use nvr_domain::ports::{NetError, RawReply};
@@ -227,6 +227,21 @@ mod tests {
 
         drop(worker);
 
-        assert!(probes.load(Ordering::SeqCst) < 3);
+        // `drop` ya volvio: el hilo termino (el transporte, y con el su `Sender`, se soltó),
+        // asi que el canal esta desconectado de inmediato, sin esperar con un sleep fijo.
+        let mut end = None;
+        while end.is_none() {
+            end = started_rx.try_recv().err();
+        }
+        assert_eq!(
+            end,
+            Some(TryRecvError::Disconnected),
+            "el hilo sigue vivo tras drop"
+        );
+        let after_drop = probes.load(Ordering::SeqCst);
+        assert!(
+            after_drop < 3,
+            "la busqueda no se cancelo: {after_drop} sondeos"
+        );
     }
 }

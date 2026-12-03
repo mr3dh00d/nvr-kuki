@@ -15,10 +15,20 @@ const MAX_DATAGRAM: usize = 65_535;
 
 /// Direcciones IPv4 privadas de las interfaces del equipo (la selección es `lan_ipv4_only`).
 pub fn local_lan_interfaces() -> Vec<Ipv4Addr> {
-    let addrs: Vec<IpAddr> = if_addrs::get_if_addrs()
+    local_lan_interfaces_from(system_addresses)
+}
+
+/// Igual que `local_lan_interfaces`, con el enumerador de direcciones inyectado (los tests no
+/// dependen de las interfaces del equipo donde corren).
+pub fn local_lan_interfaces_from(enumerate: impl FnOnce() -> Vec<IpAddr>) -> Vec<Ipv4Addr> {
+    lan_ipv4_only(&enumerate())
+}
+
+/// Todas las direcciones de las interfaces del sistema; vacío si no se pueden leer.
+fn system_addresses() -> Vec<IpAddr> {
+    if_addrs::get_if_addrs()
         .map(|interfaces| interfaces.iter().map(if_addrs::Interface::ip).collect())
-        .unwrap_or_default();
-    lan_ipv4_only(&addrs)
+        .unwrap_or_default()
 }
 
 /// Envía `Probe` por UDP y recoge las respuestas hasta el plazo.
@@ -81,5 +91,78 @@ impl DiscoveryTransport for UdpDiscoveryTransport {
 
     fn local_interfaces(&self) -> Vec<Ipv4Addr> {
         self.interfaces.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv6Addr;
+
+    const LAN_A: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
+    const LAN_B: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
+
+    #[test]
+    fn only_the_lan_addresses_of_the_enumerated_interfaces_are_returned() {
+        let addrs = vec![
+            IpAddr::V4(LAN_A),
+            IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+            IpAddr::V4(LAN_B),
+        ];
+
+        assert_eq!(local_lan_interfaces_from(|| addrs), vec![LAN_A, LAN_B]);
+    }
+
+    #[test]
+    fn no_interfaces_or_only_public_ones_give_an_empty_list() {
+        assert!(local_lan_interfaces_from(Vec::new).is_empty());
+        let public = vec![IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))];
+        assert!(local_lan_interfaces_from(|| public).is_empty());
+    }
+
+    /// Contra las interfaces reales: todo lo que se devuelve es privado y existe en el equipo, y si
+    /// el equipo tiene alguna direccion privada la lista no queda vacia (si no, la busqueda
+    /// terminaria siempre en "red no disponible").
+    #[test]
+    fn the_real_enumeration_returns_the_private_addresses_of_this_machine() {
+        // Oraculo independiente del codigo bajo prueba: lee las interfaces con `if_addrs` directo.
+        let system: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+            .unwrap()
+            .iter()
+            .filter_map(|interface| match interface.ip() {
+                IpAddr::V4(v4) => Some(v4),
+                IpAddr::V6(_) => None,
+            })
+            .collect();
+
+        let found = local_lan_interfaces();
+
+        for addr in &found {
+            assert!(addr.is_private() || addr.is_link_local(), "{addr}");
+            assert!(system.contains(addr), "{addr} no esta en el equipo");
+        }
+        if system.iter().any(|a| a.is_private() || a.is_link_local()) {
+            assert!(!found.is_empty(), "el equipo tiene una direccion privada");
+        }
+    }
+
+    #[test]
+    fn the_transport_reports_exactly_the_interfaces_it_was_built_with() {
+        let ifaces = vec![LAN_A, LAN_B];
+
+        assert_eq!(
+            UdpDiscoveryTransport::new(ifaces.clone()).local_interfaces(),
+            ifaces
+        );
+        let destination = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3702);
+        assert_eq!(
+            UdpDiscoveryTransport::with_destination(ifaces.clone(), destination).local_interfaces(),
+            ifaces
+        );
+        assert!(UdpDiscoveryTransport::new(Vec::new())
+            .local_interfaces()
+            .is_empty());
     }
 }

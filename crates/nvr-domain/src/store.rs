@@ -139,6 +139,7 @@ impl CameraRecord {
             full_uri: camera.streams.full_uri.as_str().to_string(),
             codec: match &camera.streams.codec {
                 Codec::H264 => "h264".to_string(),
+                Codec::H265 => "h265".to_string(),
                 Codec::Unsupported(name) => name.clone(),
             },
             extra: camera.extra.clone(),
@@ -998,6 +999,10 @@ mod tests {
     struct NoStream;
 
     impl VideoStream for NoStream {
+        fn codec(&self) -> Codec {
+            Codec::H264
+        }
+
         fn next_access_unit(
             &mut self,
             _: Duration,

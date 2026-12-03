@@ -1,5 +1,6 @@
 //! Adaptadores de nvr-kuki: red, Windows, RTSP y H.264.
 
+pub mod cpu;
 #[cfg(windows)]
 pub mod dpapi;
 pub mod fs;

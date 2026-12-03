@@ -59,12 +59,12 @@ fn the_decoder_turns_the_test_clip_into_an_rgba_frame_of_640_by_360() {
     assert_eq!(square[3], 255);
 }
 
-const USER: &str = "admin";
-const PASSWORD: &str = "clave-Secreta";
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const USER: &str = "admin";
+pub(crate) const PASSWORD: &str = "clave-Secreta";
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// NAL del clip sin su código de inicio.
-fn nals(clip: &[u8]) -> Vec<&[u8]> {
+pub(crate) fn nals(clip: &[u8]) -> Vec<&[u8]> {
     let starts: Vec<usize> = (0..clip.len().saturating_sub(3))
         .filter(|&i| clip[i..i + 3] == [0, 0, 1])
         .collect();
@@ -82,7 +82,7 @@ fn nals(clip: &[u8]) -> Vec<&[u8]> {
         .collect()
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
@@ -99,7 +99,9 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// Lee una solicitud RTSP: línea inicial y cabeceras.
-fn read_request(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<(String, String)>)> {
+pub(crate) fn read_request(
+    reader: &mut BufReader<TcpStream>,
+) -> Option<(String, Vec<(String, String)>)> {
     let mut first = String::new();
     if reader.read_line(&mut first).ok()? == 0 {
         return None;

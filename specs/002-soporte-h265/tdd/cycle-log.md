@@ -89,3 +89,46 @@ existed and failed before the implementation.
  ; lint limpio; `build` OK.
 - refactor: none
 - commit: none
+
+## Cycle 7: U1-U11 despaquetizador H.265 (T005)
+
+- tests (new): 16 en `h265_rtp::tests` (ver test-list U1-U11).
+- red: U1 con stub `push -> vec![]`: `left: [] right: [AccessUnit([0, 0, 0, 1, 38, 1, 170, 187])]`. Con el mínimo de U1
+  (agrega la NAL y cierra con marker) se escribieron U2-U11; 12 fallaron, p. ej. U8 `left: [] right: [AccessUnit([0, 0, 0, 1, 2, 1, 1])]`,
+  U4 `left: [...227, 3, 147, 1, 2, 0, 0, 0, 1...]` (fragmentos sueltos), U7 devolvía la unidad dañada, U11 `left: [AccessUnit([0, 0, 0, 1, 100, 1, 9])]`.
+  U10 y el no-salto consecutivo pasaron de inmediato (el mínimo no miraba secuencia): se cubren por mutación.
+- green: depacketizador completo (cierre por marker o cambio de timestamp, AP, FU, salto de secuencia con `wrapping_add`).
+- refactor: none. Lint: `then(|| ..)` -> `then_some`.
+- mutation (test-after, red retro): `cargo mutants` sobre h265_rtp.rs: 3 MISSED (`|`->`^` en la cabecera del FU,
+  `|=` en `damaged`). Test nuevo `a_new_fragment_start_over_an_open_one_drops_the_unit` (inicio sobre fragmento abierto)
+  en rojo con la mutación; la `|` de bits disjuntos era equivalente: se reescribió con `+` (la mutación `^` ya no existe)
+  y `|=` con `if`. Final: 37 mutantes, 35 caught, 2 unviable, 0 MISSED.
+- commit: none
+
+## Cycle 8: U26, U27 pista H.265 en RetinaVideoSource (T008)
+
+- scaffolding sin comportamiento: `Codec::H265`, `VideoStream::codec()` (H264 en RetinaStream y en los dobles de
+  `probe.rs`, `store.rs`, `session.rs`, `tests/acceptance/doubles.rs`), `store.rs` escribe `Codec::H265` como "h265"
+  (solo para compilar; la persistencia y la lectura son T010).
+- tests (new): `rtsp_h265::an_h265_track_opens_reports_h265_and_decodes_with_libde265`,
+  `rtsp_h265::a_track_that_is_neither_h264_nor_h265_is_unsupported`.
+- red U26: `panicked at tests/integration/rtsp_h265.rs:142:10` (`open(..).expect(..)` con `UnsupportedCodec`: la pista h265 se rechazaba).
+  U27 pasó de inmediato (el rechazo ya existía): rojo retro con mutación temporal (`_ => false` en vez de `return Err(UnsupportedCodec)`)
+  -> `panicked at tests/integration/rtsp_h265.rs:172:5`; revertida.
+- green: `Source::{H264(Demuxed), H265{session, depacketizer, ready}}`; para h265 se hace setup+play y se consume el
+  `Session<Playing>` crudo (`PacketItem::Rtp`: seq, timestamp, mark, payload) hacia `H265Depacketizer`.
+- refactor: `next_h264`/`next_h265` extraídas. Helpers de `rtsp_decode.rs` pasaron a `pub(crate)` (sin cambiar tests).
+- commit: none
+
+## Cycle 9: U29 % de CPU y prototipo h265_probe (T009)
+
+- tests (new): `cpu::tests::{a_saturated_machine_is_100_percent, an_idle_process_is_0_percent, one_busy_core_out_of_four_is_25_percent, a_zero_interval_or_zero_cores_gives_0_instead_of_nan}`.
+- red: saturado con stub `0.0`: `left: 0.0 right: 100.0`; guarda: `left: inf right: 0.0` (división por 0).
+  `idle` y `25 %` pasaron de inmediato con la fórmula (son casos de la misma fórmula).
+- green: `cpu_percent = cpu / (wall * núcleos) * 100`, con 0 si la capacidad es <= 0.
+- `examples/h265_probe.rs` (sin test propio: E/S de plataforma, validar con la cámara): features añadidas a `windows-sys`
+  (Threading, Registry, SystemInformation; sin crates nuevos). Build Windows OK, `dist/h265-probe.exe`, imports: solo
+  KERNEL32, advapi32, bcrypt, msvcrt, ntdll, ws2_32.
+- Suite verde, lint limpio.
+- commit: none
+

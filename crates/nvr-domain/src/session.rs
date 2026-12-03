@@ -347,6 +347,10 @@ mod tests {
     }
 
     impl VideoStream for ScriptStream {
+        fn codec(&self) -> Codec {
+            Codec::H264
+        }
+
         fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
             self.0.pop_front().unwrap_or(Err(StreamError::Timeout))
         }

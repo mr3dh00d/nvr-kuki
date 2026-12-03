@@ -43,17 +43,17 @@ Tests en `tests/acceptance/us5_h265.rs`.
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U1 | Una NAL única con marker produce una unidad Annex-B `00 00 00 01`+NAL | FR-002 | example | PENDING | |
-| U2 | Un AP (48) se separa en sus NAL, cada una con código de inicio | FR-002 | example | PENDING | |
-| U3 | Un AP con un tamaño que excede el payload se descarta entero | FR-009 | example | PENDING | |
-| U4 | Un FU (49) S…E reconstruye la cabecera original (tipo, F, LayerId, TID) y concatena fragmentos | FR-002 | example | PENDING | |
-| U5 | Un FU sin inicio descarta la unidad en curso | FR-009 | example | PENDING | |
-| U6 | Un salto de secuencia en medio de un FU descarta la unidad | FR-009 | example | PENDING | |
-| U7 | Un salto de secuencia fuera de un FU descarta la unidad al cerrarse | FR-009 | example | PENDING | |
-| U8 | Un cambio de timestamp sin marker cierra la unidad anterior | FR-002 | example | PENDING | |
-| U9 | PACI (50), tipos 51–63 y payloads < 2 bytes se descartan | FR-009 | example | PENDING | |
-| U10 | La envoltura 65535 → 0 del número de secuencia no es un salto | FR-002 | example | PENDING | |
-| U11 | Una unidad vacía no se emite | FR-002 | example | PENDING | |
+| U1 | Una NAL única con marker produce una unidad Annex-B `00 00 00 01`+NAL | FR-002 | example | DONE | `h265_rtp::tests::single_nal_with_marker_yields_one_annex_b_unit` |
+| U2 | Un AP (48) se separa en sus NAL, cada una con código de inicio | FR-002 | example | DONE | `h265_rtp::tests::an_aggregation_packet_is_split_into_its_nals` |
+| U3 | Un AP con un tamaño que excede el payload se descarta entero | FR-009 | example | DONE | `h265_rtp::tests::an_aggregation_packet_with_an_oversized_length_is_dropped_whole`, `h265_rtp::tests::an_ap_whose_last_size_field_is_cut_short_is_dropped_whole` |
+| U4 | Un FU (49) S…E reconstruye la cabecera original (tipo, F, LayerId, TID) y concatena fragmentos | FR-002 | example | DONE | `h265_rtp::tests::fragments_rebuild_the_original_header_and_concatenate`, `h265_rtp::tests::a_single_packet_fragment_with_start_and_end_is_a_whole_nal`, `h265_rtp::tests::a_new_fragment_start_over_an_open_one_drops_the_unit` |
+| U5 | Un FU sin inicio descarta la unidad en curso | FR-009 | example | DONE | `h265_rtp::tests::a_fragment_without_start_drops_the_unit_in_progress` |
+| U6 | Un salto de secuencia en medio de un FU descarta la unidad | FR-009 | example | DONE | `h265_rtp::tests::a_sequence_gap_inside_a_fragment_drops_the_unit` |
+| U7 | Un salto de secuencia fuera de un FU descarta la unidad al cerrarse | FR-009 | example | DONE | `h265_rtp::tests::a_sequence_gap_outside_fragments_drops_the_unit_when_it_closes` |
+| U8 | Un cambio de timestamp sin marker cierra la unidad anterior | FR-002 | example | DONE | `h265_rtp::tests::a_timestamp_change_without_marker_closes_the_previous_unit`, `h265_rtp::tests::a_timestamp_change_plus_marker_can_yield_two_units` |
+| U9 | PACI (50), tipos 51–63 y payloads < 2 bytes se descartan | FR-009 | example | DONE | `h265_rtp::tests::paci_reserved_types_and_tiny_payloads_are_discarded` |
+| U10 | La envoltura 65535 → 0 del número de secuencia no es un salto | FR-002 | example | DONE | `h265_rtp::tests::the_sequence_wrap_from_65535_to_0_is_not_a_gap`, `h265_rtp::tests::consecutive_sequence_numbers_are_not_a_gap` |
+| U11 | Una unidad vacía no se emite | FR-002 | example | DONE | `h265_rtp::tests::a_unit_without_nals_is_not_emitted` |
 
 ### `crates/nvr-infra/src/h265.rs` (tests en el módulo y en `tests/integration/h265_decode.rs`)
 
@@ -69,14 +69,14 @@ Tests en `tests/acceptance/us5_h265.rs`.
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U26 | Contra un servidor RTSP falso que sirve el fixture como RTP H.265, `open` da `codec() == H265` y unidades que `De265Decoder` decodifica | FR-001, FR-002 | example | PENDING | |
-| U27 | Una pista que no es H.264 ni H.265 sigue dando `UnsupportedCodec` | FR-007 | example | PENDING | |
+| U26 | Contra un servidor RTSP falso que sirve el fixture como RTP H.265, `open` da `codec() == H265` y unidades que `De265Decoder` decodifica | FR-001, FR-002 | example | DONE | `rtsp_h265::an_h265_track_opens_reports_h265_and_decodes_with_libde265` |
+| U27 | Una pista que no es H.264 ni H.265 sigue dando `UnsupportedCodec` | FR-007 | example | DONE | `rtsp_h265::a_track_that_is_neither_h264_nor_h265_is_unsupported` |
 
 ### `crates/nvr-infra/examples/h265_probe.rs`
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U29 | % de CPU = tiempo de CPU / (tiempo real × núcleos) × 100, en ambos bordes (0 y saturado) | SC-003 | example | PENDING | |
+| U29 | % de CPU = tiempo de CPU / (tiempo real × núcleos) × 100, en ambos bordes (0 y saturado) | SC-003 | example | DONE | `cpu::tests::a_saturated_machine_is_100_percent`, `cpu::tests::an_idle_process_is_0_percent`, `cpu::tests::one_busy_core_out_of_four_is_25_percent`, `cpu::tests::a_zero_interval_or_zero_cores_gives_0_instead_of_nan` |
 
 ### `crates/nvr-domain/src/camera.rs`, `store.rs`
 

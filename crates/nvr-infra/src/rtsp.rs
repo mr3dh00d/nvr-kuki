@@ -1,15 +1,19 @@
 //! Cliente RTSP con `retina` sobre `tokio` de 2 hilos de trabajo: TCP interleaved, credenciales por
 //! autenticación RTSP (Basic/Digest) y unidades de acceso H.264 en Annex-B para el decodificador.
 
+use std::collections::VecDeque;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
-use nvr_domain::camera::{Credentials, RtspUri};
+use nvr_domain::camera::{Codec, Credentials, RtspUri};
 use nvr_domain::discovery::url_host_is_local;
+use nvr_domain::h265_rtp::H265Depacketizer;
 use nvr_domain::ports::{AccessUnit, StreamError, VideoSource, VideoStream};
 use retina::client::{
-    Demuxed, Session, SessionOptions, SetupOptions, TcpTransportOptions, Transport,
+    Demuxed, PacketItem, Playing, Session, SessionOptions, SetupOptions, TcpTransportOptions,
+    Transport,
 };
 use retina::codec::{CodecItem, ParametersRef};
 use tokio::runtime::Runtime;
@@ -57,14 +61,14 @@ impl VideoSource for RetinaVideoSource {
             username: creds.username().to_string(),
             password: creds.password().expose().to_string(),
         }));
-        let demuxed = self.runtime.block_on(async {
+        let source = self.runtime.block_on(async {
             tokio::time::timeout(OPEN_TIMEOUT, start(uri.as_str(), options))
                 .await
                 .unwrap_or(Err(StreamError::Timeout))
         })?;
         Ok(Box::new(RetinaStream {
             runtime: Arc::clone(&self.runtime),
-            demuxed: Some(demuxed),
+            source: Some(source),
         }))
     }
 }
@@ -77,7 +81,18 @@ fn open_error(error: &retina::Error) -> StreamError {
     }
 }
 
-async fn start(uri: &str, options: SessionOptions) -> Result<Demuxed, StreamError> {
+/// Pista abierta: H.264 lo despaqueta `retina`; H.265 llega como RTP crudo para nuestro despaquetizador
+/// (`retina` 0.4 no lo soporta).
+enum Source {
+    H264(Demuxed),
+    H265 {
+        session: Pin<Box<Session<Playing>>>,
+        depacketizer: H265Depacketizer,
+        ready: VecDeque<AccessUnit>,
+    },
+}
+
+async fn start(uri: &str, options: SessionOptions) -> Result<Source, StreamError> {
     let url = uri.parse().map_err(|_| StreamError::Unreachable)?;
     let mut session = Session::describe(url, options)
         .await
@@ -87,9 +102,11 @@ async fn start(uri: &str, options: SessionOptions) -> Result<Demuxed, StreamErro
         .iter()
         .position(|s| s.media() == "video")
         .ok_or(StreamError::UnsupportedCodec)?;
-    if session.streams()[video].encoding_name() != "h264" {
-        return Err(StreamError::UnsupportedCodec);
-    }
+    let h265 = match session.streams()[video].encoding_name() {
+        "h264" => false,
+        "h265" => true,
+        _ => return Err(StreamError::UnsupportedCodec),
+    };
     let setup = SetupOptions::default().transport(Transport::Tcp(TcpTransportOptions::default()));
     session
         .setup(video, setup)
@@ -99,52 +116,113 @@ async fn start(uri: &str, options: SessionOptions) -> Result<Demuxed, StreamErro
         .play(retina::client::PlayOptions::default())
         .await
         .map_err(|e| open_error(&e))?;
-    playing.demuxed().map_err(|e| open_error(&e))
+    if h265 {
+        return Ok(Source::H265 {
+            session: Box::pin(playing),
+            depacketizer: H265Depacketizer::new(),
+            ready: VecDeque::new(),
+        });
+    }
+    playing
+        .demuxed()
+        .map(Source::H264)
+        .map_err(|e| open_error(&e))
 }
 
 struct RetinaStream {
     runtime: Arc<Runtime>,
     /// Siempre `Some` salvo durante `Drop`.
-    demuxed: Option<Demuxed>,
+    source: Option<Source>,
 }
 
 impl Drop for RetinaStream {
     /// `retina` cierra la sesión con una tarea de `tokio`: hay que soltarla dentro del runtime.
     fn drop(&mut self) {
         let _guard = self.runtime.enter();
-        drop(self.demuxed.take());
+        drop(self.source.take());
     }
 }
 
 impl VideoStream for RetinaStream {
-    fn next_access_unit(&mut self, timeout: Duration) -> Result<AccessUnit, StreamError> {
-        let demuxed = self.demuxed.as_mut().ok_or(StreamError::Closed)?;
-        let frame = self.runtime.block_on(async {
-            tokio::time::timeout(timeout, async {
-                loop {
-                    match demuxed.next().await {
-                        Some(Ok(CodecItem::VideoFrame(frame))) => return Ok(frame),
-                        Some(Ok(_)) => continue,
-                        Some(Err(_)) | None => return Err(StreamError::Closed),
-                    }
-                }
-            })
-            .await
-            .unwrap_or(Err(StreamError::Timeout))
-        })?;
-        let parameters = match demuxed.streams()[frame.stream_id()].parameters() {
-            Some(ParametersRef::Video(video)) => Some(video.extra_data().to_vec()),
-            _ => None,
-        };
-        let params = if frame.is_random_access_point() {
-            parameters.as_deref().and_then(avcc_parameter_sets)
-        } else {
-            None
-        };
-        avc_to_annex_b(params, frame.data())
-            .map(AccessUnit)
-            .ok_or(StreamError::Closed)
+    fn codec(&self) -> Codec {
+        match self.source {
+            Some(Source::H265 { .. }) => Codec::H265,
+            _ => Codec::H264,
+        }
     }
+
+    fn next_access_unit(&mut self, timeout: Duration) -> Result<AccessUnit, StreamError> {
+        match self.source.as_mut().ok_or(StreamError::Closed)? {
+            Source::H264(demuxed) => next_h264(&self.runtime, demuxed, timeout),
+            Source::H265 {
+                session,
+                depacketizer,
+                ready,
+            } => next_h265(&self.runtime, session, depacketizer, ready, timeout),
+        }
+    }
+}
+
+fn next_h265(
+    runtime: &Runtime,
+    session: &mut Pin<Box<Session<Playing>>>,
+    depacketizer: &mut H265Depacketizer,
+    ready: &mut VecDeque<AccessUnit>,
+    timeout: Duration,
+) -> Result<AccessUnit, StreamError> {
+    runtime.block_on(async {
+        tokio::time::timeout(timeout, async {
+            loop {
+                if let Some(unit) = ready.pop_front() {
+                    return Ok(unit);
+                }
+                match session.next().await {
+                    Some(Ok(PacketItem::Rtp(packet))) => ready.extend(depacketizer.push(
+                        packet.sequence_number(),
+                        packet.timestamp().timestamp() as u32,
+                        packet.mark(),
+                        packet.payload(),
+                    )),
+                    Some(Ok(_)) => continue,
+                    Some(Err(_)) | None => return Err(StreamError::Closed),
+                }
+            }
+        })
+        .await
+        .unwrap_or(Err(StreamError::Timeout))
+    })
+}
+
+fn next_h264(
+    runtime: &Runtime,
+    demuxed: &mut Demuxed,
+    timeout: Duration,
+) -> Result<AccessUnit, StreamError> {
+    let frame = runtime.block_on(async {
+        tokio::time::timeout(timeout, async {
+            loop {
+                match demuxed.next().await {
+                    Some(Ok(CodecItem::VideoFrame(frame))) => return Ok(frame),
+                    Some(Ok(_)) => continue,
+                    Some(Err(_)) | None => return Err(StreamError::Closed),
+                }
+            }
+        })
+        .await
+        .unwrap_or(Err(StreamError::Timeout))
+    })?;
+    let parameters = match demuxed.streams()[frame.stream_id()].parameters() {
+        Some(ParametersRef::Video(video)) => Some(video.extra_data().to_vec()),
+        _ => None,
+    };
+    let params = if frame.is_random_access_point() {
+        parameters.as_deref().and_then(avcc_parameter_sets)
+    } else {
+        None
+    };
+    avc_to_annex_b(params, frame.data())
+        .map(AccessUnit)
+        .ok_or(StreamError::Closed)
 }
 
 /// SPS y PPS de un `AVCDecoderConfigurationRecord` (avcC), cada uno sin código de inicio.

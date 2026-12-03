@@ -73,6 +73,10 @@ mod tests {
     struct DummyStream;
 
     impl VideoStream for DummyStream {
+        fn codec(&self) -> Codec {
+            Codec::H264
+        }
+
         fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
             Err(StreamError::Closed)
         }

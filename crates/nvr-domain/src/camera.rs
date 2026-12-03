@@ -133,10 +133,11 @@ impl CameraName {
     }
 }
 
-/// Códec de video de una cámara; solo H.264 se muestra (research R5).
+/// Códec de video de una cámara; H.264 y H.265 se muestran (research R5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Codec {
     H264,
+    H265,
     Unsupported(String),
 }
 

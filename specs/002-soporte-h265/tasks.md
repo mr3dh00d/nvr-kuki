@@ -24,11 +24,11 @@ registra en `tdd/cycle-log.md`. Los ids `[Axx]`/`[Uxx]` remiten a `tdd/test-list
 
 ## Phase 2: Foundational (bloquea las historias)
 
-- [ ] T005 [P] Tests [U1] [U2] [U3] [U4] [U5] [U6] [U7] [U8] [U9] [U10] [U11] del despaquetizador en `crates/nvr-domain/src/h265_rtp.rs`, luego `H265Depacketizer` (contracts/h265-rtp.md)
+- [x] T005 [P] Tests [U1] [U2] [U3] [U4] [U5] [U6] [U7] [U8] [U9] [U10] [U11] del despaquetizador en `crates/nvr-domain/src/h265_rtp.rs`, luego `H265Depacketizer` (contracts/h265-rtp.md)
 - [x] T006 [P] Tests [U21] [U22] de YUV 4:2:0 → RGBA, luego la conversión en `crates/nvr-infra/src/h265.rs`
 - [x] T007 Tests de integración [U23] [U24] [U25] en `tests/integration/h265_decode.rs`, luego `De265Decoder` (implementa `FrameDecoder`) en `crates/nvr-infra/src/h265.rs`
-- [ ] T008 Tests de integración [U26] [U27] (servidor RTSP falso que sirve el fixture como RTP H.265) en `tests/integration/`, luego la pista `h265` en `crates/nvr-infra/src/rtsp.rs` (PLAY crudo + `H265Depacketizer`) y `VideoStream::codec()` (contracts/video-ports.md)
-- [ ] T009 Test [U29] del cálculo de % de CPU, luego el prototipo `crates/nvr-infra/examples/h265_probe.rs` (research R6); build `h265-probe.exe` para Windows y entregarlo al usuario (checkpoint de medición, quickstart §1)
+- [x] T008 Tests de integración [U26] [U27] (servidor RTSP falso que sirve el fixture como RTP H.265) en `tests/integration/`, luego la pista `h265` en `crates/nvr-infra/src/rtsp.rs` (PLAY crudo + `H265Depacketizer`) y `VideoStream::codec()` (contracts/video-ports.md)
+- [x] T009 Test [U29] del cálculo de % de CPU, luego el prototipo `crates/nvr-infra/examples/h265_probe.rs` (research R6); build `h265-probe.exe` para Windows y entregarlo al usuario (checkpoint de medición, quickstart §1)
 
 ## Phase 3: User Story 1 - Ver en vivo una cámara H.265 (P1) 🎯 MVP
 

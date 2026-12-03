@@ -8,7 +8,7 @@ use std::net::Ipv4Addr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use nvr_domain::camera::{Credentials, RtspUri};
+use nvr_domain::camera::{Codec, Credentials, RtspUri};
 use nvr_domain::onvif::password_digest;
 use nvr_domain::ports::{
     AccessUnit, Clock, ConfigStorage, DecodeError, DiscoveryTransport, Frame, FrameDecoder,
@@ -135,6 +135,10 @@ impl VideoSource for FakeFeed {
 }
 
 impl VideoStream for FeedStream {
+    fn codec(&self) -> Codec {
+        Codec::H264
+    }
+
     fn next_access_unit(&mut self, timeout: Duration) -> Result<AccessUnit, StreamError> {
         match self.0.mode.get() {
             FeedMode::Live => Ok(AccessUnit(vec![0, 0, 0, 1, 0x65])),
@@ -198,6 +202,10 @@ impl FakeRtsp {
 struct ClosedStream;
 
 impl VideoStream for ClosedStream {
+    fn codec(&self) -> Codec {
+        Codec::H264
+    }
+
     fn next_access_unit(&mut self, _timeout: Duration) -> Result<AccessUnit, StreamError> {
         Err(StreamError::Closed)
     }

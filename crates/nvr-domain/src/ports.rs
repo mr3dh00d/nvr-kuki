@@ -4,7 +4,7 @@
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
-use crate::camera::{Credentials, RtspUri};
+use crate::camera::{Codec, Credentials, RtspUri};
 
 /// Respuesta cruda recibida por UDP durante el descubrimiento.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +98,9 @@ pub trait VideoSource {
 }
 
 pub trait VideoStream {
+    /// Códec real de la pista RTSP abierta.
+    fn codec(&self) -> Codec;
+
     fn next_access_unit(&mut self, timeout: Duration) -> Result<AccessUnit, StreamError>;
 }
 

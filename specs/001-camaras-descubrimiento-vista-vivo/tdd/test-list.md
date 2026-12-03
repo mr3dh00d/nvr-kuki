@@ -45,8 +45,8 @@ Tests en `tests/acceptance/` (`cargo test -p nvr-tests --test acceptance`).
 | A15 | Al cambiar el tamaño de la ventana, la cuadrícula recalculada mantiene recuadros 16:9 dentro de la ventana | US3.4, FR-010 | example | DONE | `us3_live_view::the_grid_maximizes_the_cell_area_and_keeps_16_9_for_any_window_size` |
 | A16 | Sin cámaras guardadas, la pantalla inicial es la bienvenida | US3.5, FR-015 | example | DONE | `us3_live_view::without_saved_cameras_the_initial_screen_is_the_welcome` |
 | A17 | Ampliar una cámara con señal cambia su sesión al stream full, y volver restaura el grid | US3.6, FR-014 | example | DONE | `us3_live_view::zooming_a_live_camera_switches_to_the_full_stream_and_going_back_restores_the_grid` |
-| A18 | Con cámaras guardadas, la pantalla inicial es la vista en vivo | US4.1, FR-015 | example | DONE | `us4_non_technical::with_saved_cameras_the_initial_screen_is_the_live_view` |
-| A19 | Todo mensaje de error visible está en español, dice qué hacer y no contiene códigos, XML ni la contraseña | US4.2, FR-016, SC-006 | example | DONE | `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password` |
+| A18 | Con cámaras guardadas, la pantalla inicial es la vista en vivo | US4.1, FR-015 | example | DONE (test-after) | `us4_non_technical::with_saved_cameras_the_initial_screen_is_the_live_view` |
+| A19 | Todo mensaje de error visible está en español, dice qué hacer y no contiene códigos, XML ni la contraseña | US4.2, FR-016, SC-006 | example | DONE (test-after) | `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password` |
 | A20 | Una cámara guardada que responde desde otra IP actualiza su dirección sin duplicarse ni pedir credenciales | EC-1 | example | DONE | `us2_credentials::a_camera_that_changed_ip_is_updated_by_device_id_without_duplicating_or_asking_again` |
 | A21 | Dos cámaras con el mismo nombre aparecen ambas, distinguibles por su IP | EC-2, FR-003 | example | DONE | `us1_discovery::same_name_cameras_are_both_listed_and_tell_apart_by_ip` |
 | A22 | Sin red local, la búsqueda termina con el aviso de red no disponible en vez de esperar sin mensaje | EC-3 | example | DONE | `us1_discovery::network_down_gives_a_message_instead_of_silence` |
@@ -81,7 +81,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U5  | `Credentials` acepta usuario Unicode y contraseña vacía | EC-6 | example | DONE | `camera::tests::credentials_accept_unicode_username_and_empty_password` |
 | U6  | `RtspUri` rechaza una URI con usuario o contraseña incrustados | FR-008 | example | DONE | `camera::tests::rtsp_uri_rejects_embedded_credentials` |
 | U7  | `RtspUri` acepta `rtsp://host:puerto/ruta` sin credenciales | FR-010 | example | DONE | `camera::tests::rtsp_uri_accepts_host_port_and_path_without_credentials` |
-| U100 | `Password::expose` devuelve el texto original (agregado al matar un mutante de cargo-mutants) | FR-005 | example | DONE | `camera::tests::password_expose_returns_original_text` |
+| U100 | `Password::expose` devuelve el texto original (agregado al matar un mutante de cargo-mutants) | FR-005 | example | DONE (test-after) | `camera::tests::password_expose_returns_original_text` |
 | U8  | El nombre de una cámara guardada acepta 1 carácter y rechaza 0 | FR-009 | example | DONE | `camera::tests::name_accepts_one_character_and_rejects_empty` |
 | U9  | El nombre acepta 60 caracteres y rechaza 61 | FR-009 | example | DONE | `camera::tests::name_accepts_sixty_characters_and_rejects_sixty_one` |
 | U10 | El nombre con salto de línea se rechaza | FR-009 | example | DONE | `camera::tests::name_with_a_line_break_is_rejected` |
@@ -104,7 +104,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U22 | Una respuesta cuya IP de origen es pública se descarta | FR-002 | example | DONE | `discovery::tests::reply_from_a_public_source_ip_is_discarded` |
 | U23 | Una respuesta con XML mal formado se descarta y las demás se conservan | EC-4 | example | DONE | `discovery::tests::malformed_reply_is_discarded_and_the_others_are_kept` |
 | U24 | Dos respuestas con el mismo `device_id` producen una sola cámara | FR-003 | example | DONE | `discovery::tests::replies_with_the_same_device_id_make_one_camera` |
-| U25 | Dos cámaras con igual nombre y distinto `device_id` se conservan ambas | EC-2 | example | DONE | `discovery::tests::same_name_with_different_device_id_keeps_both_cameras` |
+| U25 | Dos cámaras con igual nombre y distinto `device_id` se conservan ambas | EC-2 | example | DONE (test-after) | `discovery::tests::same_name_with_different_device_id_keeps_both_cameras` |
 | U26 | `already_saved` es `true` si el `device_id` está guardado y `false` si no | US1.4 | example | DONE | `discovery::tests::already_saved_is_true_only_for_saved_device_ids` |
 | U27 | Se envían 3 sondeos por cada interfaz IPv4 privada | FR-001, SC-002 | example | DONE | `discovery::tests::three_probes_are_sent_on_each_private_interface` |
 | U28 | Las interfaces locales no privadas no reciben sondeos | FR-002 | example | DONE | `discovery::tests::non_private_interfaces_get_no_probes` |
@@ -112,8 +112,8 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U30 | Se emite un evento de progreso por cada intento | FR-004 | example | DONE | `discovery::tests::one_progress_event_is_emitted_per_probe_sent` |
 | U31 | Sin interfaces privadas, el resultado es "red no disponible" | EC-3 | example | DONE | `discovery::tests::without_private_interfaces_the_network_is_unavailable` |
 | U32 | Si todas las interfaces fallan al enviar, el resultado es "red no disponible" | EC-3 | example | DONE | `discovery::tests::when_every_interface_fails_to_send_the_network_is_unavailable` |
-| U101 | Las ventanas de escucha de los intentos suman unos 5 s (agregado al matar mutantes) | FR-001, SC-002 | example | DONE | `discovery::tests::listen_windows_of_the_attempts_add_up_to_about_five_seconds` |
-| U102 | Sondeos entregados sin respuestas terminan como "sin cámaras", no como red caída (agregado al matar mutantes) | US1.2 | example | DONE | `discovery::tests::delivered_probes_without_replies_end_as_no_cameras` |
+| U101 | Las ventanas de escucha de los intentos suman unos 5 s (agregado al matar mutantes) | FR-001, SC-002 | example | DONE (test-after) | `discovery::tests::listen_windows_of_the_attempts_add_up_to_about_five_seconds` |
+| U102 | Sondeos entregados sin respuestas terminan como "sin cámaras", no como red caída (agregado al matar mutantes) | US1.2 | example | DONE (test-after) | `discovery::tests::delivered_probes_without_replies_end_as_no_cameras` |
 
 ### `crates/nvr-domain/src/onvif.rs`
 
@@ -121,7 +121,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | --- | --- | --- | --- | --- | --- |
 | U33 | `PasswordDigest` coincide con un vector conocido de Nonce, Created y contraseña | FR-006 | example | DONE | `onvif::tests::digest_matches_the_known_ws_security_vector` |
 | U34 | `Created` usa la hora del reloj inyectado más el desfase de la cámara | FR-006 | example | DONE | `onvif::tests::created_is_the_local_time_plus_the_camera_offset_in_utc` |
-| U35 | Una contraseña con acentos se digiere como bytes UTF-8 | EC-6 | example | DONE | `onvif::tests::a_password_with_accents_is_digested_as_utf8_bytes` |
+| U35 | Una contraseña con acentos se digiere como bytes UTF-8 | EC-6 | example | DONE (test-after) | `onvif::tests::a_password_with_accents_is_digested_as_utf8_bytes` |
 | U36 | `GetSystemDateAndTime` en UTC se convierte en el desfase respecto del reloj local | FR-006 | example | DONE | `onvif::tests::camera_utc_time_becomes_the_offset_from_the_local_clock` |
 | U37 | `GetDeviceInformation` da modelo y número de serie | FR-003 | example | DONE | `onvif::tests::device_information_gives_model_and_serial_number` |
 | U38 | HTTP 401 se interpreta como `CredentialsRejected` | FR-006 | example | DONE | `onvif::tests::http_401_is_credentials_rejected` |
@@ -130,18 +130,18 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U41 | Una respuesta con XML inválido se interpreta como `ProtocolError` | FR-016 | example | DONE | `onvif::tests::a_reply_with_invalid_xml_is_a_protocol_error` |
 | U42 | `GetProfiles` da resolución y códec por perfil | FR-010 | example | DONE | `onvif::tests::profiles_give_resolution_and_codec_for_each_profile` |
 | U43 | `grid` es el perfil H.264 de menor resolución y `full` el de mayor | FR-010 | example | DONE | `onvif::tests::grid_is_the_smallest_h264_profile_and_full_the_largest` |
-| U44 | Con un solo perfil H.264, `grid` y `full` son el mismo | FR-010 | example | DONE | `onvif::tests::with_a_single_h264_profile_grid_and_full_are_the_same` |
+| U44 | Con un solo perfil H.264, `grid` y `full` son el mismo | FR-010 | example | DONE (test-after) | `onvif::tests::with_a_single_h264_profile_grid_and_full_are_the_same` |
 | U45 | Los perfiles que no son H.264 se ignoran al elegir | EC-4 | example | DONE | `onvif::tests::profiles_that_are_not_h264_are_ignored_when_choosing` |
-| U46 | Sin perfiles H.264 el resultado es `NoCompatibleStream` | EC-4 | example | DONE | `onvif::tests::without_h264_profiles_there_is_no_compatible_stream` |
+| U46 | Sin perfiles H.264 el resultado es `NoCompatibleStream` | EC-4 | example | DONE (test-after) | `onvif::tests::without_h264_profiles_there_is_no_compatible_stream` |
 | U47 | La URI de `GetStreamUri` se guarda sin usuario ni contraseña aunque la cámara los incluya | FR-008 | example | DONE | `onvif::tests::the_stream_uri_is_kept_without_user_or_password_even_if_the_camera_sends_them` |
 | U104 | `inspect_camera` pide la hora sin autenticar y luego hace llamadas con `UsernameToken` (sin la contraseña en el sobre) y devuelve los streams grid y full (agregado en la fase US2: cubre T042) | FR-005, FR-006 | example | DONE | `onvif::tests::inspecting_a_camera_returns_its_grid_and_full_streams_with_authenticated_requests` |
 | U106 | Los perfiles de `GetProfiles` con sangria o saltos de línea se leen igual que compactos (agregado al fallar A6 con los fixtures) | FR-010 | example | DONE | `onvif::tests::indented_profiles_parse_like_compact_ones` |
-| U110 | Las conversiones fecha <-> segundos Unix son correctas en años bisiestos y bordes de mes (agregado al matar mutantes) | FR-006 | example | DONE | `onvif::tests::dates_convert_both_ways_across_leap_years_and_month_edges` |
-| U111 | El usuario y la contraseña se quitan solo de la autoridad de la URI (agregado al matar mutantes) | FR-008 | example | DONE | `onvif::tests::userinfo_is_stripped_only_from_the_authority` |
-| U112 | Cada solicitud autenticada lleva un nonce distinto de 16 bytes (agregado al matar mutantes) | FR-006 | example | DONE | `onvif::tests::each_authenticated_request_carries_a_fresh_16_byte_nonce` |
-| U113 | El tamaño de un perfil es su cantidad de píxeles, no la suma de sus lados (agregado al matar mutantes) | FR-010 | example | DONE | `onvif::tests::profile_size_is_the_pixel_count_not_a_sum_of_sides` |
+| U110 | Las conversiones fecha <-> segundos Unix son correctas en años bisiestos y bordes de mes (agregado al matar mutantes) | FR-006 | example | DONE (test-after) | `onvif::tests::dates_convert_both_ways_across_leap_years_and_month_edges` |
+| U111 | El usuario y la contraseña se quitan solo de la autoridad de la URI (agregado al matar mutantes) | FR-008 | example | DONE (test-after) | `onvif::tests::userinfo_is_stripped_only_from_the_authority` |
+| U112 | Cada solicitud autenticada lleva un nonce distinto de 16 bytes (agregado al matar mutantes) | FR-006 | example | DONE (test-after) | `onvif::tests::each_authenticated_request_carries_a_fresh_16_byte_nonce` |
+| U113 | El tamaño de un perfil es su cantidad de píxeles, no la suma de sus lados (agregado al matar mutantes) | FR-010 | example | DONE (test-after) | `onvif::tests::profile_size_is_the_pixel_count_not_a_sum_of_sides` |
 | U114 | `GetCapabilities` da la URL del servicio Media, y `GetProfiles`/`GetStreamUri` se envían a esa URL (agregado en revisión: muchas cámaras exponen Media en otra ruta) | FR-006, FR-010 | example | DONE | `onvif::tests::media_calls_go_to_the_media_xaddr_from_get_capabilities` |
-| U115 | Sin `XAddr` de Media en `GetCapabilities`, las llamadas de Media usan la URL del servicio Device | FR-010 | example | DONE | `onvif::tests::without_a_media_xaddr_media_calls_use_the_device_url` |
+| U115 | Sin `XAddr` de Media en `GetCapabilities`, las llamadas de Media usan la URL del servicio Device | FR-010 | example | DONE (test-after) | `onvif::tests::without_a_media_xaddr_media_calls_use_the_device_url` |
 | U116 | `local_interfaces` devuelve solo las interfaces IPv4 privadas del equipo, enumeradas con `if-addrs` (T028) | FR-001, FR-002 | example | DONE | `discovery::tests::only_private_ipv4_addresses_are_kept_from_an_interface_list` (filtro puro); T114: `udp::tests::only_the_lan_addresses_of_the_enumerated_interfaces_are_returned`, `udp::tests::no_interfaces_or_only_public_ones_give_an_empty_list`, `udp::tests::the_real_enumeration_returns_the_private_addresses_of_this_machine`, `udp::tests::the_transport_reports_exactly_the_interfaces_it_was_built_with` |
 | U117 | Un `XAddr` de Media fuera de la LAN se ignora y las llamadas de Media usan la URL del servicio Device | FR-002, FR-010 | example | DONE | `onvif::tests::a_media_xaddr_outside_the_lan_is_ignored_in_favor_of_the_device_url` |
 
@@ -150,20 +150,20 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
 | U48 | Al guardar se escribe `version: 1` y `password_protected` en base64 del blob del protector | FR-007 | example | DONE | `store::tests::saving_writes_version_1_and_the_password_as_base64_of_the_protected_blob` |
-| U49 | El JSON guardado no contiene el texto de la contraseña | FR-007, SC-007 | example | DONE | `store::tests::the_saved_json_contains_neither_the_plain_password_nor_its_plain_base64` |
+| U49 | El JSON guardado no contiene el texto de la contraseña | FR-007, SC-007 | example | DONE (test-after) | `store::tests::the_saved_json_contains_neither_the_plain_password_nor_its_plain_base64` |
 | U50 | Guardar y volver a cargar devuelve las mismas cámaras | FR-007 | example | DONE | `store::tests::saving_and_loading_again_returns_the_same_cameras` |
 | U51 | Los campos desconocidos de una cámara se conservan al guardar | INV: compatibilidad hacia adelante (contracts/config-file.md) | example | DONE | `store::tests::unknown_camera_fields_are_kept_when_saving` |
 | U52 | Un `device_id` duplicado al leer conserva el primero y emite un aviso | FR-003 | example | DONE | `store::tests::a_duplicate_device_id_keeps_the_first_and_warns` |
 | U53 | Una `version` mayor a la conocida carga vacío y el almacén se niega a sobrescribir el archivo | EC-7 | example | DONE | `store::tests::a_newer_file_version_loads_empty_and_the_store_refuses_to_overwrite_it` |
 | U54 | JSON inválido pone el archivo en cuarentena, carga vacío y emite un aviso | EC-7 | example | DONE | `store::tests::invalid_json_is_quarantined_loads_empty_and_warns` |
 | U55 | Un error de lectura se trata igual que un archivo dañado | EC-7 | example | DONE | `store::tests::a_read_error_is_treated_like_a_corrupt_file` |
-| U56 | Sin archivo, carga vacío y sin aviso | FR-015 | example | DONE | `store::tests::without_a_file_the_store_loads_empty_with_no_warning` |
+| U56 | Sin archivo, carga vacío y sin aviso | FR-015 | example | DONE (test-after) | `store::tests::without_a_file_the_store_loads_empty_with_no_warning` |
 | U57 | Una contraseña que no se puede descifrar deja esa cámara en `AuthFailed` y carga las demás | EC-7, US2.3 | example | DONE | `store::tests::an_undecryptable_password_leaves_that_camera_auth_failed_and_loads_the_rest` |
 | U58 | Con 15 cámaras se puede agregar la 16.ª y con 16 se rechaza la 17.ª | INV: límite de 16 cámaras (spec, Assumptions) | example | DONE | `store::tests::with_15_cameras_the_16th_can_be_added_and_the_17th_is_rejected` |
 | U59 | Agregar un `device_id` ya guardado actualiza su dirección en vez de duplicarlo | EC-1 | example | DONE | `store::tests::adding_a_saved_device_id_updates_its_address_instead_of_duplicating` |
 | U60 | Cada cambio (agregar, renombrar, actualizar, eliminar) hace exactamente una escritura atómica | FR-007 | example | DONE | `store::tests::every_change_makes_exactly_one_atomic_write` |
-| U61 | Renombrar con un nombre inválido deja el almacén y el archivo sin cambios | FR-009 | example | DONE | `store::tests::renaming_with_an_invalid_name_leaves_the_store_and_the_file_unchanged` |
-| U62 | Credenciales nuevas rechazadas por la cámara dejan la contraseña anterior | US2.4 | example | DONE | `store::tests::new_credentials_rejected_by_the_camera_keep_the_previous_password` |
+| U61 | Renombrar con un nombre inválido deja el almacén y el archivo sin cambios | FR-009 | example | DONE (test-after) | `store::tests::renaming_with_an_invalid_name_leaves_the_store_and_the_file_unchanged` |
+| U62 | Credenciales nuevas rechazadas por la cámara dejan la contraseña anterior | US2.4 | example | DONE (test-after) | `store::tests::new_credentials_rejected_by_the_camera_keep_the_previous_password` |
 | U105 | Una cámara guardada vista en otra dirección actualiza su URL y streams con las credenciales guardadas, sin pedirlas (agregado: A20 pide no preguntar credenciales; U59 solo cubre el alta repetida) | EC-1 | example | DONE | `store::tests::a_saved_camera_seen_at_a_new_address_is_refreshed_with_its_stored_credentials` |
 | U63 | `initial_screen` es la vista en vivo con al menos una cámara y la bienvenida con cero | FR-015 | example | DONE | `store::tests::the_initial_screen_is_live_view_with_a_camera_and_welcome_with_none` |
 
@@ -184,7 +184,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | U74 | Por defecto la sesión abre `grid_uri` y en modo ampliado `full_uri` | FR-014 | example | DONE | `session::tests::by_default_the_session_opens_the_grid_uri` y `session::tests::zooming_reopens_the_stream_with_the_full_uri_and_unzooming_restores_the_grid` |
 | U75 | Cada cuadro decodificado se entrega al sink | FR-010 | example | DONE | `session::tests::every_decoded_frame_is_delivered_to_the_sink` |
 | U76 | Con decodificación promedio por encima del presupuesto, el fps objetivo baja y se reporta | FR-018 | example | DONE | `session::tests::a_moving_average_of_8_decodes_over_the_budget_lowers_the_target_fps` |
-| U77 | Con decodificación promedio por debajo del presupuesto, el fps objetivo no cambia | FR-018 | example | DONE | `session::tests::decoding_within_the_budget_never_changes_the_target_fps`, `session::tests::each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor` |
+| U77 | Con decodificación promedio por debajo del presupuesto, el fps objetivo no cambia | FR-018 | example | DONE (test-after) | `session::tests::decoding_within_the_budget_never_changes_the_target_fps`, `session::tests::each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor` |
 | U118 | Un stream que se cierra o falla mientras está `Live` pasa a `NoSignal` de inmediato, no a los 10 s (agregado en la fase US3) | FR-011 | example | DONE | `session::tests::a_stream_that_closes_while_live_goes_no_signal_at_once` |
 | U119 | Una cámara guardada cuyo códec no es H.264 arranca en `Unsupported` y nunca abre el stream (agregado: T064 `StreamSelection.codec`) | EC-4 | example | DONE | `session::tests::a_saved_camera_that_is_not_h264_starts_unsupported_and_never_opens_a_stream` |
 | U120 | Una cámara guardada con la contraseña sin descifrar (`auth_failed`) arranca en `AuthFailed` y nunca abre el stream (agregado: une U57 con la sesión) | FR-005, EC-7 | example | DONE | `session::tests::a_saved_camera_with_an_undecryptable_password_starts_auth_failed_and_never_opens` |
@@ -195,14 +195,14 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
-| U78 | `grid_for` con 0 cámaras no da recuadros | FR-010 | example | DONE | `layout::tests::zero_cameras_give_no_cells` |
+| U78 | `grid_for` con 0 cámaras no da recuadros | FR-010 | example | DONE (test-after) | `layout::tests::zero_cameras_give_no_cells` |
 | U79 | Con 1 cámara da 1×1 del mayor tamaño 16:9 que cabe | FR-010 | example | DONE | `layout::tests::one_camera_gets_the_biggest_16_9_cell_that_fits` |
 | U80 | Con 4 cámaras en ventana 16:9 da 2×2 | FR-010 | example | DONE | `layout::tests::four_cameras_in_a_16_9_window_make_a_2_by_2_grid` |
 | U81 | Con 5 cámaras en ventana 16:9 da 3×2 | FR-010 | example | DONE | `layout::tests::five_cameras_in_a_16_9_window_make_a_3_by_2_grid` |
-| U82 | En una ventana alta y angosta prefiere más filas que columnas | US3.4 | example | DONE | `layout::tests::a_tall_narrow_window_prefers_more_rows_than_columns` |
-| U83 | Con 16 cámaras en ventana 16:9 da 4×4 | FR-010 | example | DONE | `layout::tests::sixteen_cameras_in_a_16_9_window_make_a_4_by_4_grid` |
-| U84 | Los recuadros siempre son 16:9 y caben en la ventana (muestreado en los tamaños anteriores) | US3.4 | example | DONE | `layout::tests::cells_are_always_16_9_and_fit_inside_the_window` |
-| U124 | Una cuadrícula con recuadros apenas más grandes gana a una más ancha, solo un empate lo gana la más ancha (agregado al matar un mutante de cargo-mutants; test-after) | FR-010 | example | DONE | `layout::tests::a_grid_with_a_slightly_bigger_cell_beats_a_wider_one` |
+| U82 | En una ventana alta y angosta prefiere más filas que columnas | US3.4 | example | DONE (test-after) | `layout::tests::a_tall_narrow_window_prefers_more_rows_than_columns` |
+| U83 | Con 16 cámaras en ventana 16:9 da 4×4 | FR-010 | example | DONE (test-after) | `layout::tests::sixteen_cameras_in_a_16_9_window_make_a_4_by_4_grid` |
+| U84 | Los recuadros siempre son 16:9 y caben en la ventana (muestreado en los tamaños anteriores) | US3.4 | example | DONE (test-after) | `layout::tests::cells_are_always_16_9_and_fit_inside_the_window` |
+| U124 | Una cuadrícula con recuadros apenas más grandes gana a una más ancha, solo un empate lo gana la más ancha (agregado al matar un mutante de cargo-mutants; test-after) | FR-010 | example | DONE (test-after) | `layout::tests::a_grid_with_a_slightly_bigger_cell_beats_a_wider_one` |
 | U125 | Una URL solo es local si su host es una IP de la LAN o loopback; nombres, IPv6, IP públicas y userinfo engañoso se rechazan (agregado en T077) | FR-019 | example | DONE | `discovery::tests::only_urls_to_a_lan_or_loopback_ip_are_local` |
 
 ### `crates/nvr-domain/src/messages.rs`
@@ -210,7 +210,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
 | U85 | Cada variante de error tiene un mensaje en español no vacío con una acción sugerida | FR-016 | example | DONE | `messages::tests::every_error_has_a_spanish_message_with_a_suggested_action` |
-| U103 | `discovery_message` da mensaje solo para "sin cámaras" y "red no disponible" (agregado al matar mutantes; antes cubierto solo por A2/A22 en otro crate) | FR-016 | example | DONE | `messages::tests::discovery_outcomes_have_messages_only_when_the_user_needs_one` |
+| U103 | `discovery_message` da mensaje solo para "sin cámaras" y "red no disponible" (agregado al matar mutantes; antes cubierto solo por A2/A22 en otro crate) | FR-016 | example | DONE (test-after) | `messages::tests::discovery_outcomes_have_messages_only_when_the_user_needs_one` |
 | U109 | `store_message` da un mensaje en español con acción sugerida para cada fallo del almacén (agregado en la fase US2 para la pantalla de credenciales) | FR-016 | example | DONE | `messages::tests::store_errors_have_spanish_messages_with_a_suggested_action` |
 | U127 | `warning_message` da un mensaje en español con acción sugerida para cada aviso de carga (agregado en T119: el test existía sin fila) | FR-016 | example | DONE | `messages::tests::load_warnings_have_spanish_messages_with_a_suggested_action` |
 
@@ -219,7 +219,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
 | U86 | El buzón entrega solo el último cuadro publicado | FR-018 | example | DONE | `frames::tests::the_mailbox_delivers_only_the_last_published_frame` |
-| U87 | Tras tomar el cuadro, el buzón queda vacío hasta el siguiente | FR-018 | example | DONE | `frames::tests::after_taking_the_frame_the_mailbox_is_empty_until_the_next_one` |
+| U87 | Tras tomar el cuadro, el buzón queda vacío hasta el siguiente | FR-018 | example | DONE (test-after) | `frames::tests::after_taking_the_frame_the_mailbox_is_empty_until_the_next_one` |
 | U88 | Publicar sobre un cuadro no consumido lo reemplaza sin bloquear | FR-018 | example | DONE | `frames::tests::publishing_over_an_unconsumed_frame_replaces_it_without_blocking` |
 
 ### `crates/nvr-app/src/screens/grid.rs` *(estado de pantalla)*
@@ -233,7 +233,7 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | id  | behavior | traces | kind | state | test |
 | --- | --- | --- | --- | --- | --- |
 | U89 | El campo de contraseña empieza oculto | US2.6 | example | DONE | `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (fusionado con A11 en T111) |
-| U90 | Alternar "Mostrar" hace visible la contraseña y alternar de nuevo la oculta | US2.6 | example | DONE | `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (fusionado con A11 en T111) |
+| U90 | Alternar "Mostrar" hace visible la contraseña y alternar de nuevo la oculta | US2.6 | example | DONE (test-after) | `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` (fusionado con A11 en T111) |
 
 ### `crates/nvr-infra` (tests en `tests/integration/`)
 
@@ -241,11 +241,11 @@ Tests unitarios en `#[cfg(test)] mod tests` del mismo archivo; los de infraestru
 | --- | --- | --- | --- | --- | --- |
 | U91 | `UdpDiscoveryTransport` recibe el `ProbeMatch` de un respondedor falso en loopback | FR-001 | example | DONE | `discovery_udp::udp_transport_receives_the_probe_match_from_a_fake_responder` |
 | U92 | `HttpSoapTransport` devuelve el estado 401 del servidor falso | FR-006 | example | DONE | `soap_http::http_transport_returns_the_401_status_of_the_fake_server` |
-| U93 | `HttpSoapTransport` devuelve tiempo agotado cuando el servidor no responde | FR-016 | example | DONE | `soap_http::http_transport_times_out_when_the_server_does_not_answer` |
-| U107 | `HttpSoapTransport` devuelve estado y cuerpo de una respuesta 200 válida (agregado: T038 pide el caso de respuesta válida) | FR-006 | example | DONE | `soap_http::http_transport_returns_status_and_body_of_a_valid_response` |
+| U93 | `HttpSoapTransport` devuelve tiempo agotado cuando el servidor no responde | FR-016 | example | DONE (test-after) | `soap_http::http_transport_times_out_when_the_server_does_not_answer` |
+| U107 | `HttpSoapTransport` devuelve estado y cuerpo de una respuesta 200 válida (agregado: T038 pide el caso de respuesta válida) | FR-006 | example | DONE (test-after) | `soap_http::http_transport_returns_status_and_body_of_a_valid_response` |
 | U94 | `FsConfigStorage::write_atomic` deja el contenido nuevo y ningún `.tmp` | FR-007 | example | DONE | `fs_storage::write_atomic_leaves_the_new_content_and_no_tmp_file` |
 | U95 | `FsConfigStorage::quarantine_corrupt` renombra a `cameras.json.bak-AAAAMMDD-HHMMSS` | EC-7 | example | DONE | `fs_storage::quarantine_renames_the_file_with_a_utc_timestamp` |
-| U96 | `RetinaVideoSource` entrega unidades de acceso H.264 desde un servidor RTSP falso | FR-010 | example | DONE | `rtsp_decode::the_rtsp_source_delivers_the_access_units_of_the_fake_server`, `rtsp_decode::the_rtsp_source_reports_rejected_credentials` |
+| U96 | `RetinaVideoSource` entrega unidades de acceso H.264 desde un servidor RTSP falso | FR-010 | example | DONE (test-after) | `rtsp_decode::the_rtsp_source_delivers_the_access_units_of_the_fake_server`, `rtsp_decode::the_rtsp_source_reports_rejected_credentials` |
 | U97 | `OpenH264Decoder` produce un cuadro RGBA de 640×360 desde el clip de prueba | FR-010 | example | DONE | `rtsp_decode::the_decoder_turns_the_test_clip_into_an_rgba_frame_of_640_by_360` |
 | U98 | El registro reemplaza usuario y contraseña de una URL RTSP por `***` | FR-008 | example | DONE | `logging::tests::user_and_password_of_an_rtsp_url_are_replaced_by_stars` |
 | U99 | El registro rota al superar 1 MB y conserva como máximo 3 archivos | INV: logs acotados (research R7b) | example | DONE | `log_rotation::log_rotates_past_the_limit_and_keeps_at_most_three_files` |

@@ -1392,3 +1392,243 @@ is `cargo test --locked --workspace -- --skip us1_discovery::`; the skip is remo
 - refactor: `cargo fmt`; clippy obliga a `if a && b` (no `if a { if b }`), asi que el `&&` de `search.rs` "Agregar" queda como pegamento.
 - mutacion: ver el resultado en el informe de T118 (cargo mutants -p nvr-app, solo).
 - commit: none (lead commits after review)
+
+## Cycle 158: retro-red U100 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `camera::tests::password_expose_returns_original_text`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `camera::tests::password_expose_returns_original_text` con el cambio "Password::expose devuelve """ (crates/nvr-domain/src/camera.rs) -> `crates/nvr-domain/src/camera.rs`: 226:9: assertion `left == right` failed left: ""
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 159: retro-red U101 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `discovery::tests::listen_windows_of_the_attempts_add_up_to_about_five_seconds`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `discovery::tests::listen_windows_of_the_attempts_add_up_to_about_five_seconds` con el cambio "ATTEMPT_WINDOW suma 0,5 s en vez de 5 s" (crates/nvr-domain/src/discovery.rs) -> `crates/nvr-domain/src/discovery.rs`: 644:9: 498ms
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 160: retro-red U102 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `discovery::tests::delivered_probes_without_replies_end_as_no_cameras`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `discovery::tests::delivered_probes_without_replies_end_as_no_cameras` con el cambio "sin camaras devuelve NetworkDown" (crates/nvr-domain/src/discovery.rs) -> `crates/nvr-domain/src/discovery.rs`: 654:9: assertion `left == right` failed left: NetworkDown
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 161: retro-red U103 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `messages::tests::discovery_outcomes_have_messages_only_when_the_user_needs_one`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `messages::tests::discovery_outcomes_have_messages_only_when_the_user_needs_one` con el cambio "Found/Cancelled dan mensaje vacio en vez de None" (crates/nvr-domain/src/messages.rs) -> `crates/nvr-domain/src/messages.rs`: 171:9: assertion `left == right` failed left: Some("")
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 162: retro-red U110 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::dates_convert_both_ways_across_leap_years_and_month_edges`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::dates_convert_both_ways_across_leap_years_and_month_edges` con el cambio "bisiestos /4 -> /5 en days_from_civil" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 681:13: assertion `left == right` failed: 1970-01-01T00:00:00Z left: Ok(-1641600)
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 163: retro-red U111 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::userinfo_is_stripped_only_from_the_authority`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::userinfo_is_stripped_only_from_the_authority` con el cambio "host_of no quita el userinfo" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 687:9: assertion `left == right` failed left: "rtsp://u:p@192.168.1.5:554"
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 164: retro-red U112 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::each_authenticated_request_carries_a_fresh_16_byte_nonce`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::each_authenticated_request_carries_a_fresh_16_byte_nonce` con el cambio "nonce constante (no usa el Rng)" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 725:13: nonce repetido
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 165: retro-red U113 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::profile_size_is_the_pixel_count_not_a_sum_of_sides`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::profile_size_is_the_pixel_count_not_a_sum_of_sides` con el cambio "tamano = ancho + alto" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 830:9: assertion `left == right` failed left: "box"
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 166: retro-red U124 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `layout::tests::a_grid_with_a_slightly_bigger_cell_beats_a_wider_one`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `layout::tests::a_grid_with_a_slightly_bigger_cell_beats_a_wider_one` con el cambio "TIE_MARGIN 1.0001 -> 1.1" (crates/nvr-domain/src/layout.rs) -> `crates/nvr-domain/src/layout.rs`: 145:9: assertion `left == right` failed left: (2, 1)
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 167: retro-red U115 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::without_a_media_xaddr_media_calls_use_the_device_url`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::without_a_media_xaddr_media_calls_use_the_device_url` con el cambio "sin XAddr de Media la URL queda vacia" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 805:9: assertion `left == right` failed left: [""]
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 168: retro-red U25 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `discovery::tests::same_name_with_different_device_id_keeps_both_cameras`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `discovery::tests::same_name_with_different_device_id_keeps_both_cameras` con el cambio "dedupe por nombre en vez de device_id" (crates/nvr-domain/src/discovery.rs) -> `crates/nvr-domain/src/discovery.rs`: 514:9: assertion `left == right` failed left: 1
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 169: retro-red U35 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::a_password_with_accents_is_digested_as_utf8_bytes`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::a_password_with_accents_is_digested_as_utf8_bytes` con el cambio "digest de la contrasena en Latin-1 en vez de UTF-8" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 387:9: assertion `left == right` failed left: "aoVT2t/62Qp5DRTfTM3j6mEx2PA="
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 170: retro-red U44 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::with_a_single_h264_profile_grid_and_full_are_the_same`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::with_a_single_h264_profile_grid_and_full_are_the_same` con el cambio "con un solo perfil no hay grid" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 504:58: called `Result::unwrap()` on an `Err` value: NoCompatibleStream
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 171: retro-red U46 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `onvif::tests::without_h264_profiles_there_is_no_compatible_stream`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `onvif::tests::without_h264_profiles_there_is_no_compatible_stream` con el cambio "sin H.264 devuelve el primer perfil en vez de NoCompatibleStream" (crates/nvr-domain/src/onvif.rs) -> `crates/nvr-domain/src/onvif.rs`: 529:9: assertion `left == right` failed left: Ok(Selection { grid: Profile { token: "hevc", codec: Unsupported("H265"), width: 1920, height: 1080 }, full: Profile { token: "hevc", codec: Unsupported("H265"), width: 1920, height: 1080 } })
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 172: retro-red U49 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `store::tests::the_saved_json_contains_neither_the_plain_password_nor_its_plain_base64`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `store::tests::the_saved_json_contains_neither_the_plain_password_nor_its_plain_base64` con el cambio "el JSON guarda la contrasena en claro" (crates/nvr-domain/src/store.rs) -> `crates/nvr-domain/src/store.rs`: 472:9: { "version": 1,
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 173: retro-red U56 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `store::tests::without_a_file_the_store_loads_empty_with_no_warning`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `store::tests::without_a_file_the_store_loads_empty_with_no_warning` con el cambio "sin archivo se trata como corrupto (aviso)" (crates/nvr-domain/src/store.rs) -> `crates/nvr-domain/src/store.rs`: 656:9: assertion `left == right` failed left: [CorruptFileQuarantined]
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 174: retro-red U61 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `store::tests::renaming_with_an_invalid_name_leaves_the_store_and_the_file_unchanged`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `store::tests::renaming_with_an_invalid_name_leaves_the_store_and_the_file_unchanged` con el cambio "nombre invalido se acepta y se guarda otro" (crates/nvr-domain/src/store.rs) -> `crates/nvr-domain/src/store.rs`: 856:9: assertion `left == right` failed left: Ok(())
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 175: retro-red U62 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `store::tests::new_credentials_rejected_by_the_camera_keep_the_previous_password`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `store::tests::new_credentials_rejected_by_the_camera_keep_the_previous_password` con el cambio "el rechazo de la camara se ignora y se guardan las credenciales nuevas" (crates/nvr-domain/src/store.rs) -> `crates/nvr-domain/src/store.rs`: 872:9: assertion `left == right` failed left: Ok(())
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 176: retro-red U77 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `session::tests::decoding_within_the_budget_never_changes_the_target_fps`, `session::tests::each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `session::tests::decoding_within_the_budget_never_changes_the_target_fps` con el cambio "siempre baja el fps tras una ventana" (crates/nvr-domain/src/session.rs) -> `crates/nvr-domain/src/session.rs`: 732:9: assertion `left == right` failed left: 5; `session::tests::each_step_down_is_judged_against_its_own_budget_and_5_fps_is_the_floor` con el cambio "siempre baja el fps tras una ventana" (crates/nvr-domain/src/session.rs) -> `crates/nvr-domain/src/session.rs`: 753:9: assertion `left == right` failed: 100 ms es justo el presupuesto de 10 fps left: 5
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 177: retro-red U78 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `layout::tests::zero_cameras_give_no_cells`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `layout::tests::zero_cameras_give_no_cells` con el cambio "0 camaras no tiene caso especial" (crates/nvr-domain/src/layout.rs) -> `crates/nvr-domain/src/layout.rs`: 58:9: assertion `left == right` failed left: (0, 1)
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 178: retro-red U82 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `layout::tests::a_tall_narrow_window_prefers_more_rows_than_columns`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `layout::tests::a_tall_narrow_window_prefers_more_rows_than_columns` con el cambio "columnas y filas intercambiadas en el candidato" (crates/nvr-domain/src/layout.rs) -> `crates/nvr-domain/src/layout.rs`: 104:9: assertion `left == right` failed left: (2, 5)
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 179: retro-red U83 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `layout::tests::sixteen_cameras_in_a_16_9_window_make_a_4_by_4_grid`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `layout::tests::sixteen_cameras_in_a_16_9_window_make_a_4_by_4_grid` con el cambio "solo se prueban hasta 2 columnas" (crates/nvr-domain/src/layout.rs) -> `crates/nvr-domain/src/layout.rs`: 114:9: assertion `left == right` failed left: (2, 8)
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 180: retro-red U84 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `layout::tests::cells_are_always_16_9_and_fit_inside_the_window`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `layout::tests::cells_are_always_16_9_and_fit_inside_the_window` con el cambio "alto = ancho / 1.5" (crates/nvr-domain/src/layout.rs) -> `crates/nvr-domain/src/layout.rs`: 132:17: 1 cámaras en 1920x1080: GridLayout { cols: 1, rows: 1, cell_w: 1920.0, cell_h: 1280.0 }
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 181: retro-red U87 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `frames::tests::after_taking_the_frame_the_mailbox_is_empty_until_the_next_one`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `frames::tests::after_taking_the_frame_the_mailbox_is_empty_until_the_next_one` con el cambio "take no vacia el buzon (clone)" (crates/nvr-app/src/frames.rs) -> `crates/nvr-app/src/frames.rs`: 52:9: assertion `left == right` failed left: Some(Frame { width: 1, height: 1, rgba: [1, 1, 1, 1] })
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 182: retro-red U90 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `screens::credentials::tests::the_password_field_starts_hidden_and_the_toggle_shows_then_hides_it` con el cambio "alternar solo muestra, nunca oculta" (crates/nvr-app/src/screens/credentials.rs) -> `crates/nvr-app/src/screens/credentials.rs`: 316:9: tras Ocultar vuelve a estar oculto
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 183: retro-red U93 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `soap_http::http_transport_times_out_when_the_server_does_not_answer`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `soap_http::http_transport_times_out_when_the_server_does_not_answer` con el cambio "timeout fijo de 30 s en vez del recibido" (crates/nvr-infra/src/http.rs) -> `tests/integration/soap_http.rs`: 89:5: 1.500689579s
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 184: retro-red U107 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `soap_http::http_transport_returns_status_and_body_of_a_valid_response`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `soap_http::http_transport_returns_status_and_body_of_a_valid_response` con el cambio "el cuerpo de la respuesta se descarta" (crates/nvr-infra/src/http.rs) -> `tests/integration/soap_http.rs`: 77:5: assertion `left == right` failed left: (200, "")
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 185: retro-red U96 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `rtsp_decode::the_rtsp_source_delivers_the_access_units_of_the_fake_server`, `rtsp_decode::the_rtsp_source_reports_rejected_credentials`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `rtsp_decode::the_rtsp_source_delivers_the_access_units_of_the_fake_server` con el cambio "las unidades de acceso salen vacias" (crates/nvr-infra/src/rtsp.rs) -> `tests/integration/rtsp_decode.rs`: 247:20: range end index 5 out of range for slice of length 0; `rtsp_decode::the_rtsp_source_reports_rejected_credentials` con el cambio "el 401 ya no se traduce a CredentialsRejected" (crates/nvr-infra/src/rtsp.rs) -> `tests/integration/rtsp_decode.rs`: 306:5: assertion failed: matches!(result, Err(StreamError::CredentialsRejected))
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 186: retro-red A18 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `us4_non_technical::with_saved_cameras_the_initial_screen_is_the_live_view`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `us4_non_technical::with_saved_cameras_the_initial_screen_is_the_live_view` con el cambio "initial_screen siempre da Welcome" (crates/nvr-domain/src/store.rs) -> `tests/acceptance/us4_non_technical.rs`: 54:5: assertion `left == right` failed left: Welcome
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
+
+## Cycle 187: retro-red A19 (T116, F1; rojo retroactivo, el test se escribio despues del codigo)
+
+- test: `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password`
+- red (retroactivo; cambio minimo aplicado al codigo de produccion, test ejecutado con el comando guarded single `docker compose run --rm -T dev bash -c 'out=$(cargo test --locked --workspace -- --exact "{name}" ...'`, sin errores de compilacion): `us4_non_technical::every_visible_message_is_spanish_says_what_to_do_and_has_no_jargon_or_password` con el cambio "un mensaje visible con jerga (HTTP 404)" (crates/nvr-domain/src/messages.rs) -> `tests/acceptance/us4_non_technical.rs`: 136:13: jerga "HTTP": HTTP 404: no se encontró ninguna cámara. Revisa que estén encendidas y conectadas a la misma red que este equipo, y vuelve a intentar.
+- green: restaurado con `git checkout -- <archivo>`, arbol limpio y test en verde (suite completa verde al cierre de T116).
+- refactor: none
+- commit: none (retroactive evidence, T116)
